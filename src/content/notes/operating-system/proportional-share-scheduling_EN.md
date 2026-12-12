@@ -1,48 +1,56 @@
 ---
-title: "Proportional-Share Scheduling: Dividing CPU by Weight"
+title: "Proportional CPU sharing: entitlement and its limits"
 category: "Operating System"
 tags: ["scheduling", "lottery scheduling", "fairness"]
-description: "Understand tickets and lottery scheduling, stride scheduling, and how CPU time can be divided according to desired proportions."
-updated: 2026-10-16
+description: "Understand how tickets represent CPU share, how shares can be divided among groups, and why a share is not a CPU ceiling."
+updated: 2026-10-28
 translationKey: "operating-system/proportional-share-scheduling"
 ---
 
-Round Robin divides turns in queue order, but a system may need group A to receive about 70% of CPU and group B 30%. **Proportional-share scheduling** represents entitlement with weights and divides CPU time close to the desired ratio over a sufficiently long interval.
+FCFS, SJF, and Round Robin choose jobs by order, length, or turn. A multi-user system may need a different goal: when several groups compete for CPU, each should receive an agreed proportion. **Proportional-share scheduling** represents entitlement with weights, then distributes CPU according to the relationship among those weights.
 
-## Lottery scheduling
+For example, if two jobs are both runnable and have 75 and 25 tickets, the long-run target is a 75%/25% CPU split. Ticket counts represent **relative shares**; they are neither a percentage guaranteed in every quantum nor a hard cap that prevents a job from using idle CPU.
 
-Each process receives tickets. The scheduler draws a random number; the process holding the winning ticket runs for one quantum. If A has 70 tickets and B has 30, A has about a 70% chance of winning each draw.
+## Only runnable jobs compete for a CPU turn
 
-The actual ratio can vary over a short window; more draws generally bring it closer to the expected ratio. Tickets can be divided among child processes or transferred through a client/server relationship to reflect ownership, but the policy must define how.
+Suppose A has 75 tickets and B has 25, and both are always runnable. Lottery scheduling draws from 100 tickets at each decision. A has probability `75/100`; B has probability `25/100`. If A blocks for I/O, it cannot win while blocked. A scheduler can give available turns to B rather than leaving A's unused portion as idle CPU.
 
-## Stride scheduling
+Thus, “A gets 75%” is meaningful only after defining **which competition**, **which tasks are active**, **over what interval**, and **which CPU or group is measured**. If sibling cgroups are active, their weights may determine the ratio within that group; parent-child structure adds another level of allocation.
 
-Stride is a deterministic model: each process gets a stride inversely proportional to its ticket count. The scheduler selects the process with the lowest pass value, runs it, then adds its stride to the pass value. This produces a less random approximation of the ratio, but must handle overflow, new processes, and state resets.
+## Currency converts a user's share into a global share
 
-## Weight is not absolute priority
+If a system gives tickets directly to every process, a user with many processes may receive more in total than a user with one process. **Ticket currency** lets each user divide their own budget in local units, which the system converts to global tickets before drawing.
 
-A 2x weight usually aims for nearly twice the CPU share under comparable contention; if CPU is idle, a task may use more than its entitlement. Cgroup CPU shares, nice values, and scheduler policies have different semantics; consult kernel or runtime documentation before mapping textbook terms to Linux settings.
+Suppose User A receives 100 global tickets and gives A1 and A2 500 tickets each in a local currency whose total is 1000. Each job converts to `500/1000 × 100 = 50` global tickets. User B receives 100 global tickets; its single job B1 gets all 10 tickets in a local currency whose total is 10, converting to 100 global tickets. The system-wide lottery uses 200 tickets: A1 gets 25%, A2 gets 25%, and B1 gets 50%. A user's process count does not automatically increase that user's allocated total.
 
-## Fairness across groups
+Currency divides a share that has already been allocated; it does not decide who should receive how many tickets in the first place. Assigning shares by user, service, SLA, or workload remains a policy decision.
 
-If one user creates 100 processes and another creates one, equal division by process gives the first user more CPU. Hierarchical scheduling divides by group first, then within each group. Fairness must define its unit: thread, process, tenant, or user.
+## Transfer and inflation change temporary entitlement
 
-## Summary
+In a client/server relationship, a client can temporarily **transfer** tickets to the server handling its request. The server gets a better chance of being selected while doing work for that client, then returns the tickets when finished. This represents “the server is working on behalf of the client”; it does not make I/O faster or create more CPU.
 
-- Proportional-share scheduling targets CPU division according to weights.
-- Lottery scheduling chooses by ticket count; short-term results vary.
-- Stride scheduling approximates the ratio deterministically using pass values.
-- CPU share matters when there is contention, and semantics depend on the scheduler.
-- Fairness per process differs from fairness per user or tenant.
+**Ticket inflation** lets a process temporarily increase or decrease its tickets. This makes sense only when processes in the group trust each other: a greedy process could give itself more tickets and take most chances to run. In an untrusted environment, the kernel or resource manager must control share allocation.
+
+Tickets are also a general way to express resource entitlement; the book mentions research applying them to memory sharing among guest VMs. When the resource changes, its share metric and enforcement mechanism change too; a CPU algorithm does not automatically transfer unchanged.
+
+## Lottery and stride are two ways to implement shares
+
+**Lottery scheduling** uses probability: more tickets mean a higher chance of running at each draw. It is simple and can add a job without balancing every existing job's progress; in return, the ratio can vary over a short window.
+
+**Stride scheduling** uses deterministic values: more tickets mean a smaller stride; the scheduler repeatedly runs the job with the smallest `pass`, then adds that job's stride to its pass value. Within each cycle, it can distribute the number of turns according to ticket ratios more precisely than a lottery, but must choose an initial `pass` for new jobs and handle state as jobs enter or leave. [Lottery and stride scheduling](/en/notes/operating-system/lottery-scheduling-stride/) traces both algorithms with concrete values.
+
+## Mapping the model to Linux: weight and quota control different things
+
+In Linux, `cpu.weight` distributes CPU relatively among runnable child cgroups; weights matter when those groups compete. `cpu.max` sets a quota over a period and can limit a group even when another CPU is idle. These controls represent a share and a ceiling respectively; see the [cgroup v2 documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html).
+
+In Linux's fair scheduling class, EEVDF uses `lag` to estimate whether a task has received more or less than its fair CPU share. Eligible tasks are ranked by virtual deadline; the earliest deadline runs first. See the [EEVDF documentation](https://docs.kernel.org/scheduler/sched-eevdf.html) for the task-selection mechanism.
 
 ## Check your understanding
 
-**Do 70/30 tickets mean exactly 7 and 3 quanta in every window of 10?** No; a lottery varies in small samples.
+**A has twice B's weight, but CPU is idle. Is A capped at exactly two-thirds of CPU?** No. Weight divides resources relatively when groups compete; it is not automatically an absolute ceiling.
 
-**Does twice the weight always make a program finish twice as quickly?** No; it only changes relative CPU allocation under certain conditions.
+**One user has 100 processes and another has one. Is equal ticket allocation per process fair per user?** No. Allocate at the user level first, then divide each user's budget among its processes, for example with ticket currency.
 
-**Is equal sharing per PID always fair?** No, especially if users create different numbers of PIDs.
+**If a server temporarily receives tickets while handling a request, does the client now run on more CPUs in parallel?** No. Transfer changes the server's chance of being selected while it works; it does not create a core or increase total CPU.
 
-## Further reading
-
-The **Processes & Scheduling** topic combines proportional share with latency, fairness, and multicore goals.
+Source: *Operating Systems: Three Easy Pieces*, Chapter 9, §§9.1–9.2 and §§9.5–9.7 (PDF pp. 107–109, 112–114; chapter pp. 1–8). The Linux mapping was checked against current kernel documentation rather than inferred from the book's terminology.

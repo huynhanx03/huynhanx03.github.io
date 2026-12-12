@@ -9,7 +9,7 @@ seriesOrder: 22
 tags: ["complexity-theory", "p", "np", "np-complete", "reduction"]
 description: "Distinguish finding solutions from checking certificates, and follow reductions in the correct direction."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Someone gives you an ordering of cities and claims it is a valid cycle. Checking its edges need not require discovering the route yourself. The difference between **finding** a solution and **checking** a proposed one motivates P and NP.
@@ -22,7 +22,7 @@ An optimization problem asks for the shortest tour length. Its decision counterp
 
 P contains problems solvable deterministically in polynomial time in the **encoded input length**. NP contains problems whose yes-instances have a polynomial-length certificate checked by a polynomial-time verifier. For no-instances, no certificate may make that verifier accept incorrectly. NP does not mean “non-polynomial,” nor must the verifier find a certificate quickly.
 
-Every P problem is in NP: a verifier can solve the instance and ignore its certificate. Hence `P⊆NP`. Whether `P=NP` remains [listed as unsolved by the Clay Mathematics Institute](https://www.claymath.org/millennium/p-vs-np/) as checked on 2026-10-15. The NP definition does not establish that every NP problem lies outside P.
+Every P problem is in NP: a verifier can solve the instance and ignore its certificate. Hence `P⊆NP`. Whether `P=NP` remains [listed as unsolved by the Clay Mathematics Institute](https://www.claymath.org/millennium/p-vs-np/) when checked on 2026-10-28. The NP definition does not establish that every NP problem lies outside P.
 
 ## A Hamiltonian-cycle certificate
 
@@ -54,7 +54,7 @@ H is NP-hard if every NP problem polynomially reduces to it under the appropriat
 
 ## Check both directions in one construction
 
-From an undirected n-vertex Hamiltonian-cycle instance, build a complete graph on the same vertices: original edges weigh one, missing edges weigh two. Ask whether a TSP tour visits each vertex once, returns to its start, and costs at most n. Creating at most O(n²) edges is polynomial.
+From an undirected n-vertex Hamiltonian-cycle instance with `n≥3`, build a complete graph on the same vertices: original edges weigh one, missing edges weigh two. Ask whether a TSP tour visits each vertex once, returns to its start, and costs at most n. Creating at most O(n²) edges is polynomial.
 
 An original Hamiltonian cycle gives an n-edge tour of ones, costing n. Conversely, any n-vertex tour has n edges, each costing at least one. Cost at most n forces every edge to weigh one, so all are original edges and form a Hamiltonian cycle. The threshold n and return-to-start condition are essential to equivalence.
 
@@ -71,3 +71,9 @@ Distinguish failure to find a good answer within a deadline, a valid answer of u
 **1.** What certifies a clique of size at least k? **2.** Why can an nW table be enormous when W is written briefly? **3.** Where does the hardness reduction begin?
 
 **Explanation:** List k distinct vertices and check each pair has an edge, requiring O(k²) pair checks and a polynomial verifier. A b-bit W can approach 2^b, making a W-indexed table exponential in b. Start from known-hard A and reduce to B: a fast B solution would imply a fast A solution. B must additionally belong to NP for NP-completeness.
+
+## Further reading
+
+- [MIT 6.006, Lecture 19: Complexity](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec19/): decision problems, P, NP, certificates, reductions, NP-hardness, and NP-completeness.
+- [MIT 6.006, Recitation 19: Complexity](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r19/): pseudo-polynomial knapsack, binary input length, verification, and reductions.
+- [Clay Mathematics Institute — P vs NP](https://www.claymath.org/millennium/p-vs-np/): problem statement and its unsolved status.

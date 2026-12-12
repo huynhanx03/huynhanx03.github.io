@@ -9,7 +9,7 @@ seriesOrder: 3
 tags: ["number-theory", "modular-inverse", "extended-euclid", "crt"]
 description: "When modular division is valid, and how to combine congruences with coprime or overlapping moduli."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 To solve `3x≡1 (mod 7)`, we could try residues and find x=5. For a large modulus, trying every number is no longer practical. Extended Euclid gives a direct method, and the same tool can combine information such as “remainder 2 when divided by 3, remainder 3 when divided by 5.”
@@ -59,6 +59,8 @@ If `g=gcd(a,m)>1`, `ax≡b (mod m)` has a solution exactly when g divides b. Nec
 
 For example, `6x≡9 (mod 15)` reduces to `2x≡3 (mod 5)`. The inverse of 2 is 3, giving x≡4 modulo 5. In 0..14 there are three solutions: 4,9,14. There is no contradiction between a coefficient having no inverse and a particular linear congruence having solutions: the target b and the reduced modulus matter.
 
+Whenever a solution exists, there are exactly **g distinct solutions modulo m**: solve one solution `x₀` modulo `m/g`, then take `x₀+t(m/g)` for `t=0,...,g−1`. In the example, x₀=4 and m/g=5, giving 4,9,14 modulo 15.
+
 ## Combine two conditions using one extra variable
 
 Consider `x≡2 (mod 3)` and `x≡3 (mod 5)`. The first gives `x=2+3k`. Substitution into the second gives `3k≡1 (mod 5)`. Multiplying by the inverse 2 of 3 gives k≡2 and x≡8 modulo 15. Indeed, 8 has remainders 2 and 3 as required.
@@ -81,6 +83,25 @@ The combined modulus is `lcm(m₁,m₂)=m₁·(m₂/g)`, rather than always the 
 
 For several conditions, maintain a current solution/modulus pair, merge each new condition, and stop on inconsistency. The invariant is that the pair describes exactly all solutions to the conditions processed so far. A general merge needs no assumption that all moduli are prime or pairwise coprime.
 
+One merge can be written as the following pseudocode. `normalize(z,n)` returns the representative in `[0,n)`; arithmetic here is exact mathematical integer arithmetic, not yet overflow-safe Go `int64`:
+
+```text
+merge(r, M, s, n):               # x ≡ r (mod M), x ≡ s (mod n)
+    g = gcd(M, n)
+    delta = s - r
+    if delta % g != 0: return inconsistent
+    n2 = n / g
+    if n2 == 1:
+        k = 0                     # reduced congruence has no restriction
+    else:
+        u = inverse(M / g, n2)    # gcd(M/g, n/g) = 1
+        k = normalize((delta / g) * u, n2)
+    L = M * n2                    # lcm(M, n)
+    return normalize(r + M*k, L), L
+```
+
+For the moduli 4 and 6, `g=2`, `delta=2`, `n2=3`; the inverse of `4/2=2` modulo 3 is 2, so `k=2`, `L=12`, and the result is 9. Changing the second remainder to 2 makes `delta=1`, which is not divisible by 2, so stop before trying to invert. The returned pair feeds the next merge.
+
 In Go, r₂−r₁, multiplication by the inverse, m₁*k, and the new modulus can all overflow. Dividing by g before multiplying reduces some risk but does not cover the entire range. Normalize negative remainders and check bounds or use math/big. If the reduced modulus is 1, k has no remaining restriction; do not call an inverse API that rejects modulus 1 and incorrectly declare the system impossible.
 
 ## Check your reasoning
@@ -88,8 +109,9 @@ In Go, r₂−r₁, multiplication by the inverse, m₁*k, and the new modulus c
 1. Find the inverse of 7 modulo 26 using a Bézout equation.
 2. Which numbers in 0..23 have remainder 1 modulo 4 and remainder 3 modulo 6?
 3. Why is `6x≡9 (mod 15)` solvable while `6x≡8 (mod 15)` is not?
+4. In merging `x≡1 (mod 4)` with `x≡3 (mod 6)`, why is the new modulus 12 rather than 24?
 
-**Answers:** (1) `−11·7+3·26=1`, so the inverse is 15. (2) The solution is x≡9 modulo 12: 9 and 21. (3) The gcd is 3, which divides 9 but not 8. The first reduces to x≡4 modulo 5, not one unique residue modulo 15.
+**Answers:** (1) `−11·7+3·26=1`, so the inverse is 15. (2) The solution is x≡9 modulo 12: 9 and 21. (3) The gcd is 3, which divides 9 but not 8. The first reduces to x≡4 modulo 5, not one unique residue modulo 15. (4) The moduli share gcd 2, so solutions repeat after `lcm(4,6)=4·(6/2)=12`; their product 24 applies only when they are coprime.
 
 ## References
 

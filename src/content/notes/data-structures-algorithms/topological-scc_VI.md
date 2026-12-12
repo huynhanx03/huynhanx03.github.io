@@ -9,7 +9,7 @@ seriesOrder: 11
 tags: ["topological-sort", "scc", "dag", "kahn", "tarjan"]
 description: "Sắp phụ thuộc trên DAG và gom chu trình thành các thành phần mạnh."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Muốn chạy bước triển khai, ta phải build xong; muốn build, phải có mã nguồn và dependency. Một cạnh `u→v` biểu diễn việc `u` phải đứng trước `v`. Thứ tự topo là cách xếp mọi đỉnh sao cho tất cả ràng buộc đó đều đúng. Nó chỉ tồn tại trên đồ thị có hướng không chu trình, gọi là DAG.
@@ -62,6 +62,21 @@ Khi `low[u]==disc[u]`, không có kết nối cần giữ nhóm của `u` mở v
 {"id":"tarjan-scc","preset":"normal"}
 ```
 
+### Theo cạnh đi tới một SCC đã chốt
+
+Xét các cạnh `0→1`, `1→0`, `2→3`, `3→2`, `3→1`, và giả sử DFS xét đỉnh theo thứ tự `0,1,2,3`. Hai đỉnh 0 và 1 được chốt thành SCC trước khi DFS bắt đầu ở 2:
+
+| Sự kiện | Stack SCC | Kết quả |
+| --- | --- | --- |
+| Vào 0, rồi vào 1 | `[0,1]` | `disc[0]=0`, `disc[1]=1` |
+| 1 gặp cạnh `1→0`; 0 còn trên stack | `[0,1]` | `low[1]=disc[0]=0` |
+| 1 trả về; 0 có `low[0]=disc[0]` | `[]` | Pop 1 và 0, chốt `{0,1}` |
+| DFS sau đó vào 2, rồi 3; 3 gặp `3→2` | `[2,3]` | 2 còn mở, nên `low[3]=disc[2]=2` |
+| 3 gặp `3→1` | `[2,3]` | 1 đã rời stack; bỏ qua cạnh này khi cập nhật low |
+| 2 kết thúc với `low[2]=disc[2]` | `[]` | Pop 3 và 2, chốt `{2,3}` |
+
+`3→1` không ghép hai nhóm thành một SCC: có đường từ nhóm `{2,3}` sang `{0,1}`, nhưng không có đường quay lại. Nếu dùng `disc[1]` để hạ `low[3]` dù 1 đã bị pop, thuật toán có thể giữ nhầm nhóm `{2,3}` mở. Điều kiện “còn trên stack SCC” phân biệt đường quay về một phần đang được xét với cạnh đi tới kết quả đã hoàn tất.
+
 Kosaraju tách công việc thành hai lượt: DFS đồ thị gốc lấy thứ tự hoàn tất, đảo chiều toàn bộ cạnh, rồi DFS theo thứ tự hoàn tất giảm dần. Mỗi lượt DFS thứ hai thu đúng một SCC. Cách này dùng thêm biểu diễn đồ thị đảo và cũng tuyến tính theo `V+E`; tổng bộ nhớ phải tính cả các cạnh đảo, ngoài các mảng `O(V)`.
 
 ```note-visualization
@@ -71,3 +86,8 @@ Kosaraju tách công việc thành hai lượt: DFS đồ thị gốc lấy th�
 **Tự kiểm tra:** Kahn trả thiếu đỉnh chứng minh điều gì? Đồ thị ví dụ có những SCC nào? Cạnh đến SCC đã đóng có hạ low trong Tarjan này không?
 
 **Giải thích:** nó chứng minh còn chu trình trong phần chưa loại, không chứng minh từng đỉnh còn lại đều nằm trên vòng. Hai SCC là `{0,1}` và `{2,3}`, ngưng tụ là một cạnh có hướng. Cạnh tới nhóm đã đóng bị bỏ trong cập nhật low, vì nhóm ấy không còn thuộc phần stack đang chờ ghép. Phân biệt hai loại stack là bước quan trọng khi tự mô phỏng Tarjan.
+
+## Nguồn tham khảo
+
+- MIT OpenCourseWare, [6.006 Fall 2011, Lecture 14: Depth-First Search and Topological Sort](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/e59f8a55929028498953691891229a17_MIT6_006F11_lec14.pdf): phân loại cạnh DFS, phát hiện chu trình và chứng minh đảo thứ tự hoàn tất cho topo.
+- Robert Tarjan, [“Depth-First Search and Linear Graph Algorithms”](https://epubs.siam.org/doi/10.1137/0201010), *SIAM Journal on Computing*, 1972, mục về strong connectivity: định nghĩa lowlink, stack SCC, điều kiện chốt nhóm và thời gian tuyến tính.

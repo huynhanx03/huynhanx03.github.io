@@ -8,8 +8,15 @@ series: "DSA Foundations"
 seriesOrder: 4
 tags: ["array", "slice", "two-pointers", "prefix-sum", "go"]
 description: "Connect contiguous storage, length, capacity, and sharing to two-pointer algorithms and prefix sums."
+sources:
+  - title: "The Go Programming Language Specification — arrays, slices, strings, and built-in functions"
+    url: "https://go.dev/ref/spec"
+  - title: "Go Slices: usage and internals — The Go Blog"
+    url: "https://go.dev/blog/slices-intro"
+  - title: "Competitive Programmer’s Handbook — two pointers and static range queries, §§8.1, 9.1"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A score list needs indexed access, appends, and occasional subranges. A slice supports all three, but their costs and sharing differ. Reading an index does not traverse preceding elements; selecting a subrange does not copy it; appending sometimes moves data to another array.
@@ -26,10 +33,7 @@ In Go, `[4]int` includes length in its type; `[5]int` is different. A `[]int` sl
 base := []int{10, 20, 30, 40}
 part := base[1:3] // [20, 30]
 
-
-
-part[0] = 99
-    // base is now [10, 99, 30, 40]
+part[0] = 99 // base is now [10, 99, 30, 40]
 ```
 
 `part` begins at `base` index one. Its length is two for 20 and 30; its capacity is three because three array positions remain from its start. `part[0]` and `base[1]` access the same slot, so both observe the write of 99.
@@ -38,7 +42,7 @@ With `part` now `[99,30]`, `append(part,7)` fits capacity three and overwrites `
 
 ```go
 independent := append([]int(nil), part...)
-// hoặc: independent := slices.Clone(part)
+// or: independent := slices.Clone(part)
 ```
 
 The first line copies integers into independent storage. The `slices.Clone` alternative needs the `slices` import and a release providing it, Go 1.21 or later. Element copying separates `[]int`; pointer/map/slice elements can still share inner data. A short view retains its backing array even when its capacity is restricted. [Go slices](/en/notes/go/slices/) follows these cases in detail.

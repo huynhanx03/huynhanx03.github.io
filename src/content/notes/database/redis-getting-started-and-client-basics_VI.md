@@ -1,12 +1,12 @@
 ---
 title: "Chạy Redis lần đầu và làm việc với redis-cli"
 category: "Database"
-description: "Thay hướng dẫn cài đặt lịch sử trong sách bằng quick start hiện hành, kiểm tra kết nối và hiểu vòng đời dữ liệu local."
-updated: 2026-10-18
+description: "Chạy Redis trong môi trường local, kiểm tra kết nối và hiểu vòng đời dữ liệu."
+updated: 2026-10-27
 translationKey: "database/redis-getting-started-and-client-basics"
 ---
 
-*Redis in Action* có appendix cài Redis cho Debian/Ubuntu, macOS và Windows ở thời điểm sách xuất bản. Các bước đó đã cũ; trên Windows hiện có thể chạy Redis Open Source bằng Docker. Quick start dưới đây dành cho môi trường học local, không phải cấu hình production.
+Quick start này tạo một Redis local để thực hành. Cấu hình cho ứng dụng thật cần thêm xác thực, giới hạn mạng, persistence, resource budget và giám sát.
 
 ## Chạy thử bằng Docker
 
@@ -50,11 +50,9 @@ Tài liệu hiện hành: [Install Redis Open Source](https://redis.io/docs/late
 - **Debian/Ubuntu:** có thể cài package từ repository chính thức Redis hoặc package của distro. So sánh version trước khi cài: package distro có thể khác version sách/current docs. Với máy học, ưu tiên package được hỗ trợ cho bản hệ điều hành đang chạy; không biên dịch bản tùy ý chỉ để giống lệnh trong sách.
 - **Windows:** Redis Open Source hiện hướng dẫn Docker; bật Linux containers. WSL2 cũng phù hợp nếu muốn học workflow Linux. Các binary Windows và giới hạn `fork()` trong sách là bối cảnh lịch sử, không phải hướng cài đặt mặc định hiện nay.
 
-Các bước gốc giải thích lựa chọn theo thời điểm xuất bản: Debian/Ubuntu có thể cấp package quá cũ nên tác giả hướng dẫn cài build tools và biên dịch; macOS dùng Rudix để cài binary đã biên dịch vì Xcode nặng; Windows được khuyến cáo chủ yếu cho development/test vì thiếu `fork()` lúc ấy ảnh hưởng background save. Các hướng cài đó và lệnh Python 2 `easy_install` đã lỗi thời. Sách cũng lưu ý một số binary macOS/Windows khi đó chỉ có Redis 2.4, trong khi ví dụ cần Redis 2.6+, nên phải kiểm tra version khi lệnh không hoạt động. Phần kết thúc nhắc Redis mặc định có persistence, nhưng thư mục dữ liệu phụ thuộc cách khởi chạy; cần cấu hình đường dẫn và service phù hợp trước khi trông cậy dữ liệu được giữ. `hiredis` là accelerator C tùy chọn cho protocol parsing, không phải dependency chức năng; thời đó binary sẵn cho macOS/Windows không phổ biến.
-
 ## Kết nối từ Python hiện đại
 
-Sách dùng Python 2 và các phiên bản `redis-py` cũ. Với Python 3 hiện tại, cài client trong virtual environment rồi kiểm tra connection bằng `PING`:
+Tạo virtual environment, cài client `redis-py` rồi kiểm tra kết nối bằng `PING`:
 
 ```bash
 python -m venv .venv

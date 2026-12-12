@@ -8,8 +8,15 @@ series: "DSA Foundations"
 seriesOrder: 7
 tags: ["stack", "queue", "deque", "ring-buffer", "go"]
 description: "LIFO, FIFO, circular buffers, and monotone deques without accidentally retaining popped objects."
+sources:
+  - title: "Data Structures — MIT 6.006, Spring 2020, Lecture 2"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/79a07dc1cb47d76dae2ffedc701e3d2b_MIT6_006S20_lec2.pdf"
+  - title: "Queues — OpenDSA CNUCPSC270, Spring 2025, §9.12"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/cnu/cpsc270/spring-2025/CNUCPSC270SP2025/html/Queue.html"
+  - title: "Sliding window minimum — Competitive Programmer’s Handbook, §8.3"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 When exploring rooms by distance layers, remove the room discovered earliest. When undoing the latest choice, remove the newest state. Queues and stacks express those two orders; deques permit operations at both ends.
@@ -22,8 +29,6 @@ This generic Go declaration requires Go 1.18 or later. Its zero value works; cal
 
 ```go
 type Stack[T any] []T
-
-
 
 func (s *Stack[T]) Push(x T) { *s = append(*s, x) }
 

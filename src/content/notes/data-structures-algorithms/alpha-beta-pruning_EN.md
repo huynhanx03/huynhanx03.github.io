@@ -9,7 +9,7 @@ seriesOrder: 36
 tags: ["game-theory", "minimax", "alpha-beta", "search"]
 description: "Derive safe game-tree pruning from the alternatives already bounded by alpha and beta."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Max has two moves. The left branch lets opponent Min force the score to five. On the right, one examined Min choice scores three. Must every remaining right-side choice be examined? No: Min can already hold that branch to at most three, so Max prefers the known five.
@@ -26,7 +26,7 @@ A Max root with two Min children having leaves [5,8] and [3,9] receives child va
 {"id":"minimax","preset":"normal"}
 ```
 
-A full branching-b, depth-d tree contains O(b^d) nodes. Many games require depth limits and heuristic evaluation rather than terminal search. Minimax then optimizes that evaluated tree, without guaranteeing globally optimal play in the full game.
+A full branching-b, depth-d tree contains O(b^d) nodes. Many games require depth limits and heuristic evaluation rather than terminal search. `Evaluate` must return the actual utility for terminal states; at a depth boundary in a nonterminal state, it estimates the value. For example, a simple checkers heuristic could be `2 × (Max kings − Min kings) + (Max men − Min men)`. This score uses Max's perspective but does not guarantee the game's outcome. If every win should outrank every nonterminal position, terminal win utility must exceed and loss utility must fall below the entire heuristic range. Minimax and alpha–beta still compute correctly over the defined leaf scores; they cannot turn an inaccurate estimate into the true value of the full game.
 
 ## Alpha and beta remember ancestors' alternatives
 
@@ -68,13 +68,28 @@ This is Go-style pseudocode: the game defines State, Terminal, Evaluate, Moves, 
 
 At Max, best and alpha rise with better children; at Min, best and beta fall. Test pruning after updating because the new child may make bounds meet. A pruned call may provide only a sufficient bound rather than an exact subtree value. The essential guarantee is the final full-window root value, not exact evaluation of every subtree.
 
+`AlphaBeta` returns a score only. To choose an action, a Max root must keep each move beside its child state:
+
+```text
+bestValue, bestMove := −inf, noMove
+alpha, beta := −inf, +inf
+for each (move, child) of root:
+    value := AlphaBeta(child, depth−1, alpha, beta)
+    if value > bestValue:
+        bestValue, bestMove := value, move
+    alpha := max(alpha, bestValue)
+return bestMove
+```
+
+This pseudocode assumes a Max root, `depth ≥ 1`, and at least one legal move. Use `>` rather than `≥` to keep the first move on a tie: a later branch may be pruned and return a bound equal to alpha even when its true score is lower. Replacing the current move on that bound alone can select the wrong action. At a Min root, choose the smaller value and tighten beta symmetrically.
+
 If a move grants another turn, MaxTurn must reflect the next state rather than blindly alternating every depth. Leaf scores use one perspective. Dice require expectation nodes such as expectiminimax; replacing chance with min changes the problem.
 
 ## How much work is saved?
 
-Trying strong moves first tightens bounds early. Favorable ordering on a regular tree can approach O(b^(d/2)) work, while worst-case remains O(b^d). These count nodes without erasing move generation, state copying, or evaluation costs.
+Trying strong moves first tightens bounds early. With perfect ordering on a regular tree, promising branches are examined first and many remaining nodes are cut; work can approach O(b^(d/2)), roughly doubling search depth for the same budget. This is favorable behavior, not a guarantee: poor ordering can still cost O(b^d). Recursive DFS uses O(d) call frames if children are generated one at a time. If each level retains up to b child states, auxiliary memory can reach O(bd). Pruning reduces visited nodes, not the costs of move generation, state copying, or evaluation.
 
-Iterative deepening searches successive depths and uses the previous best move to order the next search. Transposition tables help when multiple paths reach one state, but entries need sufficient depth and must distinguish exact scores from lower/upper bounds returned after pruning. Treating a bound as exact can produce wrong results even with correct alpha–beta logic.
+Iterative deepening searches successive depths and uses the previous best move to order the next search. If time runs out, the best move from the last completed iteration is still available. Transposition tables help when multiple paths reach one state, but entries need sufficient depth and must distinguish exact scores from lower/upper bounds returned after pruning. Treating a bound as exact can produce wrong results even with correct alpha–beta logic.
 
 Repeated states and draw rules belong in the model; memoization cannot ignore history when repetition rules depend on it. Depth/evaluation choices also produce horizon effects: a bad consequence just beyond the cutoff may be invisible. Alpha–beta does not repair that modeling error.
 
@@ -83,9 +98,10 @@ Repeated states and draw rules belong in the model; memoization cannot ignore hi
 1. With Min branches [5,8] and [3,9] under Max, left first, which leaf is skipped?
 2. With right branch [9,3], why cannot three be skipped after seeing nine?
 3. Does pruning at alpha≥beta change root value? Is stopping at depth zero equivalent?
+4. At a Max root, move A is worth 5; a later branch is pruned and returns 5. Should the root switch to that later move?
 
-**Answers:** (1) Left establishes alpha five; right's three lowers beta to three, so skip nine. (2) Min's current upper bound nine does not establish whether it can fall below five; continue. (3) Alpha–beta preserves minimax of the selected tree. A depth limit replaces terminal outcomes with Evaluate and changes the evaluated problem. These are different reasons for stopping.
+**Answers:** (1) Left establishes alpha five; right's three lowers beta to three, so skip nine. (2) Min's current upper bound nine does not establish whether it can fall below five; continue. (3) Alpha–beta preserves minimax of the selected tree. A depth limit replaces terminal outcomes with Evaluate and changes the evaluated problem. These are different reasons for stopping. (4) No. The later score may only be an upper bound equal to alpha while its true value is lower; replace the move only on a strict improvement.
 
 ## References
 
-[UC Berkeley CS188 — Minimax](https://inst.eecs.berkeley.edu/~cs188/textbook/games/minimax.html) and [Games: Minimax and Alpha–Beta](https://inst.eecs.berkeley.edu/~cs188/sp24/assets/lectures/cs188-sp24-lec05.pdf) explain bounds and move ordering. For finite impartial games decomposable into independent sums, see [Nim and Sprague–Grundy](/en/notes/data-structures-algorithms/nim-sprague-grundy/) for stronger invariants that can avoid tree search.
+[UC Berkeley CS188 — Minimax](https://inst.eecs.berkeley.edu/~cs188/textbook/games/minimax.html) and [Games: Minimax and Alpha–Beta](https://inst.eecs.berkeley.edu/~cs188/sp24/assets/lectures/cs188-sp24-lec05.pdf), in the sections on alpha–beta and depth-limited search, explain bounds, heuristic values, and move ordering. For finite impartial games decomposable into independent sums, see [Nim and Sprague–Grundy](/en/notes/data-structures-algorithms/nim-sprague-grundy/) for stronger invariants that can avoid tree search.

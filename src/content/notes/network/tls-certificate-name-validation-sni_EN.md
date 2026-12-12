@@ -7,10 +7,10 @@ sources:
   - title: "Service Identity in TLS"
     url: "https://www.rfc-editor.org/rfc/rfc9525.html"
   - title: "The Transport Layer Security (TLS) Protocol Version 1.3"
-    url: "https://www.rfc-editor.org/rfc/rfc8446.html"
+    url: "https://www.rfc-editor.org/rfc/rfc9846.html"
   - title: "TLS Encrypted Client Hello"
     url: "https://www.rfc-editor.org/rfc/rfc9849.html"
-updated: 2026-10-17
+updated: 2026-10-28
 translationKey: "network/tls-certificate-name-validation-sni"
 ---
 

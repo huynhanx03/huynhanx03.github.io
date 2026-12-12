@@ -2,7 +2,7 @@
 title: "Redis Memory, Scaling, and Operations"
 category: "Database"
 description: "Budget RAM, choose eviction, shard/Cluster, secure the service, and observe real Redis failures."
-updated: 2026-10-17
+updated: 2026-10-27
 translationKey: "database/redis-memory-scaling-and-operations"
 ---
 
@@ -16,9 +16,9 @@ Eviction policies such as `allkeys-lru`, `allkeys-lfu`, `volatile-*`, `random`, 
 
 ## Compact encodings for small collections
 
-Redis can store small Hashes/Lists/Sorted sets in contiguous encodings with fewer pointers and less metadata than ordinary hash-table/linked structures. A Set containing only small integers can use `intset`; since Redis 7.2, small Sets may also use listpack. Thresholds limit entry count and value length; when a threshold is exceeded, Redis converts to a normal encoding without changing the API. The book calls compact List/Hash/ZSET encoding ziplist; Redis 7 replaced it with listpack for many structures, so check version/configuration instead of copying old `*-max-ziplist-*` settings.
+Redis can choose a compact representation for a small collection and a different one when the collection grows or values get longer. Do not guess the threshold or encoding: check the documentation for the deployed release and inspect real keys with `OBJECT ENCODING`; use `MEMORY USAGE`, `INFO memory`, and RSS to compare individual keys with the whole process. The note on [encodings and memory measurement](/en/notes/database/redis-memory-models-and-compact-structures/) explains this choice in detail.
 
-Compact encodings reduce overhead but may scan/move more bytes to read or update an element. Raising thresholds can reduce RAM while worsening p95/p99 and causing conversion latency when a collection crosses the limit. Measure near-production cardinality/value sizes; `OBJECT ENCODING` shows the representation and `MEMORY USAGE` estimates a key's cost, while `INFO memory`/RSS show the process-wide picture. Do not treat the book's ziplist/intset benchmark as a current default threshold.
+A compact representation may reduce allocations and metadata while making updates more expensive as data grows. Compare p95/p99 at production-like cardinality, value length, and operations; do not raise a threshold just because one memory measurement fell.
 
 Key, field, and member lengths also add up: long prefixes across hundreds of millions of keys can cost a lot. Design readable namespaces first; shorten only when savings are measured and collisions/debugging remain manageable. Many short values stored as `namespace:id` keys can sometimes move into sharded Hashes to reduce per-top-level-key overhead, but `HGETALL`/scanning and per-value TTLs become less convenient.
 
@@ -28,7 +28,7 @@ Sharding here splits one large structure into multiple keys on the same Redis no
 
 A sharded Hash still supports `HGET`/`HSET` by field because its shard is known, but full collection operations must scan many Hashes and merge. A sharded Set supports membership/add per member; global union/intersection/count must coordinate shards and may create large temporary data. Sharded ZSETs are harder: a global rank/range must query multiple shards and merge top-K, while exact rank/count often requires broad fanout. Shard only with a clearly bounded access pattern, explicit unsupported query tradeoffs, and measured RAM/latency benefits.
 
-The book's unique-visitor example keeps the first 15 hexadecimal digits of a UUID and converts them to an integer. That is a 60-bit stored number; for UUIDv4, the fixed version nibble lies within this prefix, leaving about 56 random bits. It fits the signed integer range used by `intset`, but the counter is approximate: two different UUIDs can share a prefix and count as one visitor. For `n` independent visitors uniformly distributed over `2^56` possibilities, the chance of at least one collision is approximately `1 - exp(-n(n-1)/(2 × 2^56))`: about **0.43% at 25 million** and **35% at 250 million** in one measurement period. *Redis in Action* says below 1% at 250 million and roughly one collision every 2,739 years at 25 million per day; those figures do not match the birthday bound for 56 random bits, so do not use them to budget error. For exact counts, keep full IDs; for approximate cardinality, consider HyperLogLog. `SADD` only knows whether the shortened member has appeared before; it cannot detect a collision between original IDs. Apply TTLs to each shard/bucket to reclaim daily data.
+For visitor counting, first decide whether the result must be exact or approximate. For an exact count, retain full IDs in a Set or another structure with suitable semantics; shortening UUIDs can merge distinct visitors through collisions. If approximate cardinality is acceptable and its error is explicit, Redis HyperLogLog is designed for that purpose. Set a TTL on each key or time-window shard if the data should expire automatically.
 
 ## Pack bits/bytes into Strings
 

@@ -1,58 +1,81 @@
 ---
-title: "CPU architecture evolution: ISA, compatibility, and microarchitecture"
+title: "Modern CPU Architecture: ISA, Microarchitecture, and Performance"
 category: "Operating System"
-tags: ["cpu", "isa", "microarchitecture", "compatibility"]
-description: "Distinguish instruction-set architecture from CPU generations, understand CISC/RISC and compatibility, and benchmark realistically."
-updated: 2026-10-16
+tags: ["cpu", "isa", "microarchitecture", "performance"]
+description: "Separate the ISA from how a CPU implements it, then reason about performance through latency, throughput, parallelism, and workload."
+updated: 2026-10-30
+sources:
+  - title: "Inside the Machine, Chapters 8 and 12: processor back ends and SIMD"
+    url: "https://nostarch.com/insidemachine"
+  - title: "Intel 64 and IA-32 Architectures Optimization"
+    url: "https://www.intel.com/content/www/us/en/developer/articles/technical/intel64-and-ia32-architectures-optimization.html"
+  - title: "AMD Software Optimization Guide for the Zen 5 Microarchitecture"
+    url: "https://docs.amd.com/v/u/en-US/58455_1.00"
+  - title: "Arm A-Profile Architecture Developments 2026"
+    url: "https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/arm-a-profile-architecture-developments-2026"
 translationKey: "operating-system/cpu-architecture-evolution"
 ---
 
-Across CPU generations, software compatibility is often preserved while internals change substantially. An ISA may last a long time as microarchitectures add pipelines, caches, branch prediction, out-of-order execution, and SIMD.
+A CPU is not simply “fast” or “slow.” Software makes requests through an ISA; hardware decides how to execute them; and the workload determines which resource becomes the bottleneck. Understanding these layers helps us read specifications correctly and avoid confusing clock speed with real performance.
 
-## The power wall and the shift from clock speed to parallelism
+## ISA, microarchitecture, and product
 
-Raising clock frequency makes transistors switch more often; increasing transistor density can also raise power per area. Besides dynamic power while circuits switch, transistors leak power even when idle, creating static power. Heat and power limits make clock-speed-only performance growth increasingly difficult. Modern CPUs combine several approaches: reduce wasted work, improve IPC/ILP, manage power, and use multiple cores when software can run in parallel. None speeds up every workload automatically.
+The **ISA** is the contract software relies on: instructions, visible registers, memory-access rules, exceptions, and other architectural requirements. The **microarchitecture** is the internal design that implements this contract: pipelines, predictors, caches, execution units, and schedulers. A **product** is a particular configuration, such as core count, cache capacity, power limits, and enabled features.
 
-**Multicore** places several cores on one chip; the OS sees execution units that can run different threads simultaneously. Cores may have private caches, shared caches, or both. Shared caches can help exchange data and share working sets, but create capacity/bandwidth contention. Private caches reduce direct contention but require coherence for shared data. More cores raise throughput only when there is enough parallel work and synchronization is correct.
+A program compiled for an ISA can run on multiple CPUs that support it, but its speed can differ because their microarchitectures and configurations differ. Conversely, a program may not run even when the ISAs are related if the ABI, executable format, operating system, or libraries do not match.
 
-In CPU documentation, distinguish **ISA**, **microarchitecture**, and **product/implementation**: ISA is the visible instruction contract; microarchitecture is how a core implements it; a specific product chooses cache configuration, core count, frequency, and other components. One ISA can have many microarchitectures, and one microarchitecture family can have multiple implementations. Pentium M/Core Duo/Core 2 names and diagrams in the book are historical case studies, not descriptions of current CPUs.
+## An example from the book: same goal, different architectures
 
-## CISC and RISC as historical trends
+*Inside the Machine* contrasts the PowerPC/AltiVec G4e with the x86/SSE Pentium 4. It describes the G4e as “wide and shallow,” with more independent execution resources, while the Pentium 4 is “narrow and deep,” relying more on a deep pipeline, high clock rate, and fast data supply. This is not a test that proves PowerPC or x86 is always faster; the processors implement different ISAs, and results depend on the workload.
 
-CISC is commonly associated with a rich instruction set and complex encodings/operands; RISC emphasizes simpler instructions, more registers, and a load/store architecture. Modern CPUs blur this distinction: x86 may decode complex instructions into micro-ops; ARM/RISC-V also have extensions and complex pipelines.
+Later chapters also show that CPUs in the x86 family can substantially change their vector datapaths and internal throughput across microarchitectures. The G4e, Pentium 4, and Core examples belong to a specific historical period. Their value is to show that an ISA does not determine the whole design; do not use the book's pipeline counts, latencies, or benchmark results as specifications for today's CPUs.
 
-The CISC/RISC label does not directly predict speed, power, or programming ease. Consider the compiler, microarchitecture, and workload.
+## Latency is not throughput
 
-## Compatibility and ABI
+**Latency** is how long one operation takes to produce a result. **Throughput** is how quickly a system can accept or complete many independent operations. A multiply may take several cycles to produce a result while the execution unit still accepts another multiply every cycle.
 
-Keeping ISA/ABI compatibility lets old binaries run on new CPUs within limits. A new CPU may add extensions that programs must feature-detect before use. An incompatible OS ABI or executable format can prevent a binary from running even when the ISA matches.
+If A must wait for B, and B must then wait for C, the chain is limited by latency. If many calculations are independent, the CPU can overlap them to use its throughput. The same instruction may therefore fit workloads with many independent elements but provide little benefit to a sequential dependency chain.
 
-Emulation/translation can run code for another ISA, with overhead and compatibility limits. Virtualization commonly runs a same-ISA guest through a hypervisor; full-system emulation is broader.
+## CPUs exploit parallelism at several levels
 
-## SIMD and data parallelism
+Modern CPUs look for work at multiple levels:
 
-SIMD performs one operation across multiple data lanes, useful for vector, matrix, audio, and image workloads. A compiler can vectorize a loop when aliasing/dependencies permit. SIMD width and instruction extensions vary by CPU; portable binaries need appropriate dispatch.
+- **Instruction-level parallelism:** execute independent instructions together or overlap their waiting time.
+- **Data-level parallelism:** apply an operation to several elements with vector instructions.
+- **Thread-level parallelism:** run threads on multiple cores.
 
-## Why benchmarks must state the environment
+These forms require software to provide enough independent work. Dependencies, hard-to-predict branches, cache misses, memory bandwidth, synchronization, and power limits can all leave a core waiting. More cores or wider vectors do not turn a dependent sequence into parallel work.
 
-Results depend on CPU model, memory, compiler, flags, OS scheduler, temperature, power policy, and data. Boost frequency is not fixed; thermal/power limits change clock speed. A microbenchmark does not represent an entire application.
+Some CPUs combine core types with different performance and energy characteristics. The operating system and runtime must place threads according to latency, throughput, and power needs; a benchmark should state the system and scheduling policy it uses.
 
-## Summary
+## An ISA is not a CPU ranking
 
-- A stable ISA can be implemented by many different microarchitectures.
-- CISC/RISC is a historical lens, not enough to predict modern CPU behavior.
-- ISA compatibility differs from ABI, OS ABI, and executable-format compatibility.
-- SIMD exploits data parallelism but requires compatible features.
-- Benchmarks must state platform and workload.
+Names such as x86-64, AArch64, and RISC-V describe instruction contracts; they do not directly tell us how many pipelines a CPU has or how quickly it runs an application. An ISA can add extensions; software must check CPU features or use a compiler/runtime to select a suitable code path. Different implementations can have different latency and throughput for the same instruction.
+
+CISC/RISC labels help explain ISA structure, but they are not enough to compare performance. The compiler, microarchitecture, memory system, and workload all contribute to the result.
+
+## Reading specifications and benchmarks
+
+A higher clock rate means more cycles per second; it does not tell us how much work completes in each cycle. A rough view is:
+
+**CPU time ≈ number of cycles × time per cycle**
+
+Cycle count depends on instructions, data dependencies, cache misses, branches, and execution resources. A fair comparison runs the same workload and data with the same compiler and flags; records temperature, power limits, and boost policy; measures several times; and reports the latency or throughput that matters.
 
 ## Check your understanding
 
-**Will an x86 binary run on every x86 OS?** No. ABI, loader, libraries, and privilege environment must also match.
+**Will two CPUs that support the same ISA run an application equally fast?** No. Their microarchitecture, caches, core count, power limits, and workload differ.
 
-**Is RISC always faster than CISC?** No. The ISA label does not determine actual performance.
+**Does high throughput mean one calculation returns quickly?** No. Check the latency along that dependency.
 
-**Does SIMD make every loop faster by the vector width?** No. Dependencies, memory, and remainders limit gains.
+**Will adding cores speed up a single-threaded program?** Usually not, unless the software or runtime can divide the work.
 
-## Read next
+## Sources
 
-CPU behavior returns in Processes & Scheduling and Virtualization.
+Book scope: *Inside the Machine*, Chapters 8 and 12, uses the G4e, Pentium 4, and Core as examples of how execution resources, pipeline depth, vector datapaths, clock rate, and bandwidth combine to affect performance. These are historical microarchitectures; the note uses them to explain principles, not to compare current products. Intel and AMD guides describe behavior for specific processor families; Arm's article illustrates that an ISA continues to evolve. Vendor documentation cannot replace a benchmark on the workload that matters.
+
+
+- [Intel 64 and IA-32 Architectures Optimization](https://www.intel.com/content/www/us/en/developer/articles/technical/intel64-and-ia32-architectures-optimization.html): optimization guidance and CPU-specific latency/throughput data.
+- [AMD Software Optimization Guide for the Zen 5 Microarchitecture](https://docs.amd.com/v/u/en-US/58455_1.00): behavior and optimization for a specific processor family.
+- [Arm A-Profile Architecture Developments 2026](https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/arm-a-profile-architecture-developments-2026): how an ISA continues to evolve with workloads, performance, efficiency, and security needs.
+- See also [CPU pipeline](/en/notes/operating-system/cpu-pipeline/) and [superscalar, out-of-order execution](/en/notes/operating-system/superscalar-out-of-order-execution/).

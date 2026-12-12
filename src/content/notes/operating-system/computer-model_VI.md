@@ -3,7 +3,7 @@ title: "Máy tính hoạt động như thế nào: từ chương trình đến p
 category: "Operating System"
 tags: ["computer architecture", "operating system", "fundamentals"]
 description: "Theo một chương trình qua các lớp phần mềm và phần cứng để hiểu hệ điều hành đứng ở đâu."
-updated: 2026-10-16
+updated: 2026-10-27
 translationKey: "operating-system/computer-model"
 ---
 
@@ -34,6 +34,8 @@ Các lớp giúp mỗi phần có một hợp đồng tương đối ổn địn
 CPU thực hiện các lệnh máy. RAM giữ dữ liệu và lệnh đang được dùng. Thiết bị lưu trữ giữ dữ liệu lâu hơn khi tắt máy. Thiết bị mạng chuyển dữ liệu giữa máy này và máy khác. Mỗi loại có tốc độ, cách truy cập, giới hạn và lỗi riêng.
 
 Một máy hiện đại có thể có nhiều lõi CPU, nhiều mức cache, nhiều thiết bị lưu trữ và nhiều tiến trình cùng chạy. Phần cứng cung cấp khả năng chạy song song, nhưng chương trình và hệ điều hành phải phối hợp để dùng chúng. Nếu hai tiến trình cùng ghi vào một vùng dữ liệu mà không có quy tắc đồng bộ, phần cứng nhanh hơn không làm kết quả trở nên đúng.
+
+Một ý nền tảng của máy tính hiện đại là **stored-program**: lệnh của chương trình cũng được lưu thành dữ liệu trong bộ nhớ để CPU có thể lấy lệnh theo PC và thực hiện. Nhờ vậy cùng một phần cứng có thể chạy nhiều chương trình khác nhau. Khi sơ đồ vẽ code và data ở hai vùng riêng, đó thường là cách tách để dễ hiểu; không có nghĩa RAM vật lý luôn bị chia thành hai bộ nhớ độc lập. Cách CPU đọc lệnh, lấy dữ liệu vào register, xử lý rồi ghi kết quả được mở rộng trong bài [ISA](/vi/notes/operating-system/instruction-set-architecture/).
 
 ## Hệ điều hành là người quản lý và người cung cấp giao diện
 
@@ -80,6 +82,12 @@ Khi chẩn đoán vấn đề, hãy hỏi thao tác đang đi qua lớp nào và
 **Kernel và giao diện desktop có phải một thứ không?** Không nhất thiết. Giao diện desktop thường là các chương trình chạy phía trên kernel.
 
 **Nếu system call trả về thành công thì dữ liệu đã chắc chắn nằm bền vững trên SSD chưa?** Chưa thể kết luận; ý nghĩa chính xác phụ thuộc thao tác và hợp đồng đồng bộ dữ liệu.
+
+**Vì sao stored-program giúp một máy chạy nhiều ứng dụng khác nhau?** CPU lấy chuỗi lệnh từ bộ nhớ theo PC; đổi chương trình được lưu/nạp sẽ đổi chuỗi lệnh mà CPU thực hiện, dù phần cứng nền không đổi.
+
+## Nguồn
+
+- *Inside the Machine*, chương 1, “The Stored-Program Computer” (trang in 4–6; PDF 26–28), giới thiệu chương trình được lưu trong bộ nhớ và phân biệt sơ đồ code/data với cách chúng được tổ chức trong bộ nhớ chính. Note chỉ dùng phần này làm cầu nối giữa phần mềm và phần cứng.
 
 ## Đọc tiếp
 

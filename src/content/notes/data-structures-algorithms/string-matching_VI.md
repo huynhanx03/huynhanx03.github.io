@@ -9,7 +9,7 @@ seriesOrder: 19
 tags: ["string-matching", "kmp", "boyer-moore", "prefix-function"]
 description: "Từ so khớp ngây thơ đến tái dùng phần tiền tố đã biết và dịch mẫu theo thông tin sai khớp."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Mẫu `aa` xuất hiện ở đâu trong `aaa`? Có hai vị trí 0 và 1, vì hai lần xuất hiện được phép chồng lấn. Một cách tìm mẫu đúng cần nói rõ quy ước ấy, đồng thời tránh so lại quá nhiều phần đã biết khi văn bản có nhiều ký tự giống nhau.
@@ -91,11 +91,17 @@ Boyer–Moore đặt mẫu dưới một cửa sổ văn bản và so từ phả
 
 **Good suffix** dùng phần đuôi đã khớp: thử căn nó với một lần xuất hiện khác hợp lệ trong mẫu, hoặc căn một hậu tố của nó với tiền tố mẫu. Phần “hợp lệ” và các trường hợp biên là lý do bảng good-suffix khó cài hơn một bảng vị trí ký tự.
 
+Ở vị trí bắt đầu s, nếu sai tại chỉ số j thì luật bad-character cơ bản đề nghị `max(1, j-last[text[s+j]])` bước. Nếu hậu tố `pattern[j+1:]` đã khớp, luật good-suffix đề nghị bước riêng; ghép hai luật bằng cách lấy **giá trị lớn hơn**, vì mỗi luật độc lập chứng minh các vị trí bị bỏ qua đều không thể khớp.
+
+Ví dụ pattern `BABACABA` đặt trên text `BABABABA`. So từ phải, `ABA` cuối khớp nhưng `C` ở chỉ số 4 gặp `B`. Lần `B` cuối trong pattern nằm ở chỉ số 6, nên bad-character chỉ cho dịch `max(1, 4−6+1)=1`. Nhưng đuôi `ABA` đã khớp cũng xuất hiện ở chỉ số 1..3 trong pattern; căn lần đó dưới đuôi văn bản cho phép dịch 4 vị trí. Bảng good-suffix ghi nhận bước này, nên bản kết hợp dịch `max(1,4)=4`. Không cần thử lại ba vị trí đã được hai lập luận loại trừ.
+
 ```note-visualization
 {"id":"boyer-moore","preset":"normal"}
 ```
 
-Hai luật có thể cho bước dịch dài, nhất là trên dữ liệu alphabet rộng và mẫu phù hợp. Nhưng biến thể chỉ bad-character không mang tự động mọi bảo đảm tệ nhất của các phiên bản đầy đủ có quy tắc bổ sung. Không gộp Boyer–Moore, bản giản lược và các tối ưu khác thành một tên rồi gán cùng cận. KMP có chứng minh tuyến tính rõ cho tìm tất cả vị trí; Boyer–Moore thường đáng cân nhắc khi đặc tính dữ liệu và thư viện triển khai phù hợp.
+Hai luật có thể cho bước dịch dài, nhất là khi alphabet lớn và ký tự cuối thường sai. Với bảng last đặc kín, tiền xử lý tốn O(m+σ); bảng thưa thường chỉ lưu ký tự xuất hiện nhưng chi phí tra cứu phụ thuộc cấu trúc map. Bảng good-suffix có thể dựng trong O(m) thời gian và O(m) bộ nhớ.
+
+Đừng nhầm bước dịch lớn trên ví dụ với bảo đảm tệ nhất: bản Boyer–Moore chuẩn, kể cả ghép bad-character với good-suffix, vẫn có thể tốn O(nm) trong trường hợp xấu. Trên nhiều văn bản và mẫu thực tế, nó thường đọc ít ký tự hơn số ký tự văn bản đã đi qua, nhưng đó là hành vi trung bình phụ thuộc dữ liệu. Muốn bảo đảm tuyến tính cho mọi đầu vào, phải thêm cơ chế ghi nhớ vùng đã biết như Galil; KMP ở trên có sẵn cận O(n+m) cho mọi đầu vào và O(occ) để lưu occ vị trí kết quả. Vì vậy, hãy chọn Boyer–Moore khi benchmark với dữ liệu và thư viện cụ thể cho thấy có lợi, không chỉ vì tên thuật toán hứa hẹn bước nhảy dài.
 
 ## Chọn cùng một đơn vị ký hiệu trước khi tìm
 
@@ -111,4 +117,4 @@ String Go là byte UTF-8. Code ở đây so byte chính xác và trả index byt
 
 ## Đọc tiếp
 
-[Knuth, Morris và Pratt — Fast Pattern Matching in Strings](https://epubs.siam.org/doi/10.1137/0206024) trình bày nền tảng tìm mẫu tuyến tính; [Boyer và Moore — A Fast String Searching Algorithm](https://www.cs.utexas.edu/~moore/publications/fstrpos.pdf) mô tả hướng so từ phải. [Z-function](/vi/notes/data-structures-algorithms/z-function/) trả lời câu hỏi tương tự bằng một bảng khác, còn [Aho–Corasick](/vi/notes/data-structures-algorithms/aho-corasick/) chia sẻ fallback giữa nhiều mẫu.
+[Knuth, Morris và Pratt — Fast Pattern Matching in Strings](https://epubs.siam.org/doi/10.1137/0206024) trình bày nền tảng tìm mẫu tuyến tính; [Cornell CS 312, Lecture 27](https://www.cs.cornell.edu/courses/cs312/2003sp/lectures/lec27.html) có trace và phân tích hai luật Boyer–Moore, cùng cận tệ nhất; [Boyer và Moore — A Fast String Searching Algorithm](https://www.cs.utexas.edu/~moore/publications/fstrpos.pdf) mô tả hướng so từ phải; [Galil — On Improving the Worst Case Running Time](https://doi.org/10.1145/359146.359148) trình bày phần mở rộng bảo đảm thời gian tệ nhất tuyến tính. [Z-function](/vi/notes/data-structures-algorithms/z-function/) trả lời câu hỏi tương tự bằng một bảng khác, còn [Aho–Corasick](/vi/notes/data-structures-algorithms/aho-corasick/) chia sẻ fallback giữa nhiều mẫu.

@@ -1,155 +1,185 @@
 ---
-title: "On-Disk B-Trees: Splits, Merges, and Variants"
+title: "On-disk B-trees: splits, sibling links, and update variants"
 category: "Database"
-description: "Study separator keys, page split/merge, bulk loading, and tradeoffs of copy-on-write, lazy, FD-tree, and Bw-tree designs."
-updated: 2026-10-17
+description: "Follow splits, merges, and how B-tree variants move costs across reads, writes, memory, and page reclamation."
+updated: 2026-11-05
 translationKey: "database/btree-implementation-variants"
 ---
 
-B-trees reduce page reads: each node holds many keys, giving high fanout and low height. But an insert can fill a page, split it, and propagate a separator to the parent; deletes can leave sparse pages that need merging/redistribution. On disk, the algorithm balances I/O, write amplification, concurrency, and recovery.
+A B-tree keeps keys ordered across finite-sized pages. When an insert fills a page, the tree must create another page without making any key unreachable. The work does not end at splitting the page: while the parent has not yet learned about the new page, readers must still find the right key; after deletes, sparse pages may need balancing; and an old page cannot be reclaimed while a reader still needs it.
 
-## Separators and lookup
+We will follow one small example throughout the note. Leaf page P contains **[10, 20, 30]**, its next page R contains **[40, 50]**, and we insert key **25**. The example uses a leaf-oriented tree such as a B+ tree, where separators in internal pages route to leaves. Some B-tree presentations store records in internal pages too, so their exact shape differs, but the range-partitioning idea remains.
 
-An internal page stores separators dividing key ranges and child pointers. Lookup starts at the root, binary-searches a separator, and follows a child to a leaf. A range scan finds the first leaf and follows sibling links. Taller nodes and long keys reduce fanout; prefix compression among adjacent keys saves space but adds decode CPU.
+On disk, a parent commonly stores a **page number** or page ID rather than a RAM address. If fixed-size pages are laid out in one file, the database can locate a page with `byte_offset = page_number × page_size`. This converts a page number to a file position; an engine may need another mapping layer when pages live in different tablespaces, segments, or files.
 
-## Propagating splits
+## Which key range does a page serve?
 
-When a leaf fills, the engine distributes keys across two pages, updates sibling links/high keys if used, and inserts a new separator into the parent. A full parent splits in turn; propagation may reach the root and create a new level. Increasing-order appends often make the rightmost page hot; a 50/50 split can leave the left page full and the new right page nearly empty. Bulk loading sorts first and builds levels in batches to improve page density.
+An internal page uses separator keys to divide ranges among child pages. In this example, separator **40** means keys below 40 go to P, while keys from 40 onward go to R. The exact boundary convention depends on how separators are stored and how duplicate keys are handled; an implementation may add a tie-breaker such as a row ID to make the ordering unambiguous.
 
-Deletes can redistribute from a sibling or merge. Merging lowers tree height but writes multiple pages and the parent; lazy deletion defers cleanup to reduce writes. Fragmentation and free-space reuse depend on the engine. Updating a variable-size key can move a cell/overflow and trigger unexpected splits.
+An internal page with N separators usually needs N+1 child pointers. Separators define boundaries; pointers refer to the range before, between, and after those boundaries. Some formats store the final child pointer in the page header because it has no separator after it. This is how the parent represents its rightmost child, not the same thing as a child's high key.
 
-### Follow one split
+A page is an I/O unit and is commonly searched with binary search over its separators or slots. Larger pages increase fanout, which can reduce tree height and the number of pages a lookup visits; however, a page may require reading or decoding more bytes, and long keys or payloads reduce how many entries fit. A split therefore usually needs to account for byte size and cell layout, not simply divide the number of keys in half.
 
-Suppose a leaf can hold at most three keys for illustration, currently `[10, 20, 30]`, and we insert `25`:
+## A split must keep readers on the right path
 
-1. Search from the root to the leaf using separators, then detect that the page is full.
-2. Allocate another page and distribute the four sorted keys, for example left `[10, 20]`, right `[25, 30]`. The exact distribution depends on split policy and record byte sizes.
-3. Update sibling links/high keys if the implementation uses them to keep searches correct while the parent is not yet updated.
-4. Insert a separator representing the boundary between leaves into the parent. Search for `25` must choose the right page; a range scan following sibling links must still see every key in order.
-5. If the parent is also full, repeat the split upward. If the root splits, create a new root and increase tree height by one.
+When P fills, sort its keys after the insert and distribute them across two pages. Here P contains **[10, 20, 25, 30]**; one possible split leaves **[10, 20]** on the left and moves **[25, 30]** to a new page Q. The parent needs boundary separator **25** so new lookups can route directly to the right page. Depending on the tree and split policy, the separator may copy the first key on the right page or be an equivalent boundary value.
 
-A concurrent reader may be following the old path when a split occurs; latch coupling, sibling links/high keys, or versioned page mappings are part of correctness. Recovery must also know which split steps completed if a crash occurs midway. B-link, COW, and delta designs differ in how they publish changes while preserving ordered search.
+A split can propagate through several levels:
 
-## Page metadata controls navigation
+1. Find the leaf and confirm that it cannot fit the new entry.
+2. Allocate Q and distribute cells, slots, and key ranges between P and Q.
+3. Update sibling links and high keys if the format uses them; ensure the new page can be read before publishing a pointer to it.
+4. Insert a separator and child pointer into the parent.
+5. If the parent also overflows, split it in turn. If the root splits, create a new root and increase the tree height by one.
 
-A page header commonly stores page type/level, cell count, free-space boundaries, and status flags; a magic number or version helps detect a page read with the wrong type/format. A checksum detects some corruption but does not repair data. Header interpretation is engine-specific, so never edit database-file bytes directly.
+A split is a structural change, so the engine must coordinate concurrent readers and writers and remain recoverable after a crash. WAL, page latches, versioning, or another publication protocol may protect the operation; there is no single write order that fits every engine. The required invariant is that no key range disappears from the tree observed by a reader and that recovery can explain the state if a new page or parent pointer was only partly written.
 
-A slotted page may keep cells in insertion order while a slot-offset array preserves logical key order. Binary search operates on the sorted array: choose the middle slot, dereference its offset to read the key, compare, and narrow the remaining half. This avoids moving every cell when inserting in the middle, but each comparison adds indirection and the slot array still needs updating.
+### Readers during a half-split
 
-An internal node with N separators usually has N+1 child pointers: the final pointer has no separator after it. An implementation can store that rightmost pointer in the header; a B-link tree can instead represent a node's upper bound with a **high key** plus a sibling pointer. If a search reaches an old node after a split and its key exceeds the high key, it moves to the right sibling. This lets concurrent splits remain searchable without requiring every reader to immediately return to the updated parent.
+A B-link tree adds high keys and sibling links so that the parent can be updated later. A high key is the upper bound of the range currently served by a page. If a reader follows the old parent to P but its search key is greater than P's high key, it moves to the right sibling instead of stopping at the old page. During that transition, Q is reachable through the sibling link even though the parent does not yet point to Q directly.
 
-### When should a node use a rightmost pointer or a high key?
+In the diagram, separator 40 is still in the parent during the intermediate state. A reader searching for 25 therefore enters P, sees that 25 is greater than its high key 20, and follows the link to Q. Once the parent contains separator 25, readers starting afterward can descend directly to Q. Sibling links remain useful for range scans and moving between pages.
 
-A node with `N` separators must route to `N + 1` children. The final pointer has no separator paired with it, so an implementation must represent it separately. One option is to store a **rightmost pointer** in the page header. If the rightmost child splits, the parent inserts a separator for the new boundary and replaces its rightmost pointer with the new page on the right; every child pointer must still route to the correct key range.
+```mermaid
+flowchart LR
+  subgraph before["1. Before the split"]
+    direction TB
+    P1["Parent: separator 40"] -->|"key below 40"| L1["P: 10, 20, 30 · high key 30"]
+    P1 -->|"key from 40 onward"| R1["R: 40, 50"]
+    L1 -. "sibling" .-> R1
+  end
+  subgraph half["2. Half-split · parent is still old"]
+    direction TB
+    P2["Old parent: separator 40"] -->|"key below 40"| L2["P: 10, 20 · high key 20"]
+    P2 -->|"key from 40 onward"| R2["R: 40, 50"]
+    L2 -. "25 exceeds high key · move right" .-> Q2["Q: 25, 30 · high key 30"]
+    Q2 -. "sibling" .-> R2
+  end
+  subgraph after["3. Parent is updated"]
+    direction TB
+    P3["Parent: separators 25, 40"] -->|"key below 25"| L3["P: 10, 20"]
+    P3 -->|"25 to below 40"| Q3["Q: 25, 30"]
+    P3 -->|"key from 40 onward"| R3["R: 40, 50"]
+    L3 -. "sibling" .-> Q3
+    Q3 -. "sibling" .-> R3
+  end
+```
 
-Another option uses a **high key** as the upper bound served by the current page, together with a link to its right sibling. If a reader follows an old parent path and reaches a page whose high key is below the target key, it moves to the sibling. This lets the reader finish a lookup while the parent is being updated. Bidirectional links also support moving backward, but a split/merge must update the current page's `next` and the next sibling's `prev`; that is a cross-page write and may need another latch/lock. A high key does not replace the parent's separator: the two mechanisms cooperate during the transition after a split.
+A high key and a rightmost child pointer have different roles. The rightmost pointer is how the parent represents its final child among its N+1 ranges. A high key bounds the range served by a page; a sibling link lets a reader continue after reaching an old page. A B-link tree combines a high key with a sibling link to tolerate a delayed parent update. Not every engine uses B-link trees, and bidirectional sibling links can make splits and merges perform extra writes to repair both forward and backward links.
 
-## Large keys/payloads and overflow pages
+## Merges and rebalancing after deletes
 
-Pages have fixed sizes while keys/values may be variable length. If a large payload can consume an entire page, a node may run out of bytes before reaching its entry-count limit. Some formats cap inline payload and link overflow pages; the chain must manage links, free space, and reclamation when a record is replaced/deleted. Search often keeps enough key material on the main page for comparison, while fetching a large record requires visiting the overflow chain.
+Deleting a key can leave a page nearly empty. If too many pages stay sparse, the tree uses space poorly and a range scan may visit more pages. An engine can move entries from a fuller sibling to keep both pages sufficiently occupied; if two pages fit in one, it can merge them and remove the corresponding separator/pointer from the parent. If the parent then becomes too sparse, balancing may propagate upward.
 
-For example, a 4 KiB B-tree page can hold dozens of short keys but only a few long payloads. Keeping every payload inline reduces fanout and can increase tree height; spilling payload keeps navigation nodes smaller but adds I/O to fetch the value. If nearly every record is a large blob, a dedicated object/blob store may fit better than treating overflow as free.
+Rebalancing can improve occupancy and sometimes keep the tree shorter, but it adds pages to lock, write, and update with new separators. A B*-tree delays splits by redistributing entries between neighboring siblings. Once both are full, it can divide the contents of two pages into three, each roughly two-thirds full. The tradeoff is that a split must coordinate more siblings and separators. Do not treat that occupancy ratio as a guarantee for every implementation: variable-sized payloads and a specific split policy affect the result.
 
-## Breadcrumbs, rebalancing, and fast appends
+An engine may also use lazy deletion or ghost records. A logical delete then does not immediately merge pages; cleanup waits until no reader needs the old version. This moves work away from the current transaction, but the page or index can remain larger until maintenance runs.
 
-To split a leaf and update its parent, the engine needs a path upward. It can store parent pointers (which must be repaired when a parent splits/merges) or retain **breadcrumbs** in a stack while descending from root to leaf. The stack records visited nodes/child positions and is popped to propagate a split upward. If a parent changed concurrently, a saved position may be stale; revalidate the key/range before using it.
+## Metadata, slots, and overflow determine how pages are read
 
-Before splitting/merging, an engine can move entries between siblings to improve occupancy. A B*-tree may redistribute two full nodes into three nodes at roughly two-thirds occupancy; the tradeoff is locking/updating more siblings and separators. Monotonic auto-increment keys can enable a **right-most fast path**: if each insert is greater than the current keys, the engine may operate on a cached rightmost leaf instead of searching from the root again. This optimizes append workloads, not random keys or updates.
+A page header commonly contains its type, tree level, slot count, free-space boundaries, status flags, and some navigation metadata. Binary search does not have to compare cells stored consecutively in physical order. In a slotted page, cells may remain in insertion order while a slot-offset array is sorted by key. The search checks a middle slot, follows its offset to read the key, compares it, and narrows the remaining range. This avoids moving every payload when inserting in the middle, but the slot array and cell offsets still need updating.
 
-With sorted input, bulk loading writes leaves page by page and builds parent levels bottom-up; it can write the entire leaf level before constructing parents, avoiding ordinary splits/merges during loading and keeping only the path from the leaf being filled to the root in RAM. An immutable tree can fill pages more completely because it does not need spare room for future updates; a mutable tree usually leaves space to reduce later splits.
+With long keys or payloads, a page may run out of bytes before it reaches its entry-count limit. A format may keep the material needed for routing on the main page and place the remaining payload in overflow pages. This keeps navigation nodes compact, but reading a large record takes extra steps; overflow pages also need to be found and reclaimed when a record is replaced or deleted. Overflow pages are a format-specific choice, not a guarantee of every B-tree.
 
-A monotonically increasing insert has a **fast path** when its key exceeds the keys in the rightmost leaf and that page has room: the engine can use the cached rightmost leaf without reading the path from the root again. If the rightmost page is full and every new key is still the largest, some implementations such as quick-balance can allocate a new rightmost leaf instead of splitting the page into two halves. The new page starts sparse but subsequent appends are expected to fill it. This helps only when data really arrives in order; a late insert with a smaller key needs the normal search and split path.
+Deleting a cell does not necessarily combine its bytes into one contiguous free region. Gaps may remain between cells, so the total free bytes can be sufficient while no single gap can fit the next cell. Page compaction rewrites live cells, updates slots and offsets, and consolidates free space. Once a page is entirely empty, the engine may put its page ID on a freelist for reuse. The freelist must be protected by the recovery protocol: allocating one page to two objects corrupts data, while reusing a page that an old reader still references is also unsafe.
 
-Page compression has a different tradeoff: compressing each page allows independent reads/decompression, while compressing a whole file may require decompressing a large region to find one page. A compressed page smaller than a transfer block may still cause the device to read extra bytes from that block; a page spanning multiple blocks may require another read. Compression increases cache/I/O density but consumes CPU and memory for compressed/decompressed buffers. Choose based on block size, access patterns, and measurements on real data.
+Transaction or MVCC visibility can delay reclamation. The engine can reclaim an old cell or page safely only when no reader still needs it. Vacuum, compaction, and index rebuild therefore reclaim space while also creating I/O, WAL, and contention; they can raise tail latency when they overlap with heavy workloads. When observing a B-tree, track page splits, page density, garbage/dead records, index size, page reuse, and maintenance latency together.
 
-## Fragmentation and page reclamation
+## Fast paths for increasing keys and bulk loading
 
-A deleted cell or one shadowed by a newer version may still occupy bytes on a page. While a reader/transaction can still see that version, the engine cannot safely overwrite it; once no reader needs it, the cell becomes reclaimable garbage. Removing a slot pointer makes a cell unreachable from the tree but does not gather scattered free regions. Total free bytes can therefore be sufficient even when no contiguous region is large enough for an insert.
+With monotonically increasing keys, inserts tend to reach the rightmost leaf. If a new key is greater than the current keys and the rightmost page has room, an engine can use a cached rightmost leaf instead of rereading the path from the root. PostgreSQL calls the relevant case a fast path. It helps append workloads; it does not make old-key inserts or random updates cheaper.
 
-Compaction/vacuum reads live cells, rewrites them in logical order, updates slots/offsets, and writes a new page. A completely empty page may enter a **free page list/freelist** for reuse; freelist metadata must be durable and recovered consistently after a crash, or one page could be allocated to two records. Rewriting a page may also change its physical location, so every external pointer must use indirection or be updated according to the engine's rules.
+When the rightmost page is full but the new key is still the largest, SQLite quickbalance can allocate a new rightmost page instead of splitting the old page into two halves. The new page starts sparse, but later appends may fill it. If the workload mixes many randomly ordered keys, the benefit of this append-specific path declines.
 
-Maintenance has a cost: page reads/writes, contention, WAL, and possible latency impact. Track page splits, index size, dead tuples/garbage, free-space reuse, and latency, then choose rebuild/vacuum behavior by engine. Backup/recovery must protect metadata/freelist changes so a page is not allocated to two objects after a crash.
+When input is already sorted, bulk loading can write leaves page by page and build parent levels from the bottom up. The child pointers are available before the higher level is written, so the loader avoids ordinary per-record split/merge work. It can also keep less tree state in memory than keeping the entire tree. Pages in an immutable tree can be filled more densely because they do not need as much free space for in-place updates; a mutable tree often leaves room to reduce future splits.
 
-## Variants shaped by the write path
+## Fragmentation and page compression
 
-**Copy-on-write** writes new nodes instead of overwriting old ones, then swaps the root pointer; snapshots can read the old root safely, but an update rewrites multiple nodes and old versions must be reclaimed. LMDB is an mmap/COW example.
+Fragmentation can happen inside a page after inserts, updates, or deletes, and across a file as pages move or become empty. Defragmentation rearranges useful cells to create contiguous free space; vacuum or compaction may merge pages or return empty pages to a reusable pool. These operations must update affected locators or rely on page-ID indirection; an old physical pointer cannot automatically refer to content that has moved.
 
-**Lazy B-trees** accumulate changes in deltas/buffers and apply them in batches; they reduce random writes, but reads reconcile deltas and compaction can create spikes. WiredTiger uses version-specific update structures.
+Compressing each page allows that page to be read and decompressed independently. Compressing a larger region or whole file may require decompressing data beyond the page being searched. Device block size also affects I/O: a compressed page smaller than one block may still cause the whole block to be read, while a page spanning blocks may need multiple transfers. Compression increases useful data per cache or storage byte, but costs CPU, compressed/decompressed buffers, and update work. Measure it with real data and access patterns.
 
-**FD-trees** keep a small hot component and multiple sorted runs; fractional cascading helps search across runs. Writes are more sequential, while read/merge amplification rises.
+## Short separators and nearby leaf pages
 
-**Bw-trees** map logical page IDs to physical pages and use immutable delta chains; CAS updates avoid ordinary page latches. Chains need consolidation/GC, mapping updates can contend, and crash consistency remains complex.
+A separator in an internal page needs only enough information to divide two key ranges correctly. When the key ordering allows it, an engine can store a short prefix instead of repeating the full key. More compact separators let a page hold more child pointers, increasing fanout and potentially reducing tree height. Abbreviation must preserve the comparison order and the boundary between ranges, including the effects of collation and duplicate keys; it is an engine and format decision, not arbitrary string truncation.
 
-**Cache-oblivious trees** use recursive layouts such as van Emde Boas to work across block sizes without knowing page size in advance; implementation/updates are more complex than a standard B-tree.
+Some implementations also try to place leaf pages next to one another on disk in key order, so a range scan makes fewer jumps between locations. As the tree grows, splits, merges, and updates make that physical order difficult to maintain. Sibling links let a reader move across leaves in key order without returning to parent pages, but they do **not** mean that logically adjacent pages are physically adjacent on disk. A sibling link provides the traversal path; any reduction in seeks depends on layout and maintenance.
 
-## Three axes for reading a storage engine
+## Three questions for describing a storage structure
 
-The opening of *Database Internals* compares storage structures with three questions: where does **buffering** defer or batch writes; does **immutability** overwrite old data or create new versions/files; and does **ordering** keep keys sorted for range access? These are independent axes, not mutually exclusive engine categories.
+A B-tree variant differs in more than its name or balancing algorithm. *Database Internals* suggests comparing storage structures along three independent dimensions:
 
-Buffering reduces immediate write amplification by combining changes, but may move work to flush or compaction. Immutability lets readers keep using a stable version and often permits denser pages, but old copies must be reclaimed and deferred write amplification may appear later. Dropping order makes append simple, as in Bitcask; preserving order supports range scans but requires sorting/merging, as in an LSM tree. COW is a useful exception: it creates new immutable pages while copying and updating a path to preserve B-tree order.
+| Dimension | Question to ask | What it tends to change |
+| --- | --- | --- |
+| Buffering | Where are updates collected in memory before they are written to a lower layer? | Combines small writes, but reads must consider buffers and flush/merge work remains |
+| Mutability | Does an update modify a page in place or write a new page/version? | Changes reader/writer coordination, how long old pages stay live, and reclamation |
+| Ordering | Are records stored in key order across pages/files? | Affects range scans and whether the write path must preserve or restore order |
 
-When choosing a design, mark all three axes and ask where the workload can afford to pay: foreground writes, reads, temporary space, or maintenance. This lens explains new designs as combinations of familiar ideas rather than as unrelated names to memorize.
+These are not mutually exclusive categories. A tree can buffer updates and still modify pages in place; an immutable structure can still preserve key order. COW is an example of creating immutable pages while copying a path that preserves B-tree order. Buffering can combine updates to one page, but deferred writes still need reconciliation; immutable runs may need multi-level merging. Ordering enables range scans but requires the write path to preserve or restore order. Use the three questions to find where the cost is paid rather than deciding that a variant is “faster” from its name.
 
-## What work does each variant move?
+## COW: copy a path, then publish a new root
 
-### Copy-on-write: publish a new root
+Copy-on-write does not modify pages that existing readers are using. When a key changes, the writer creates a new leaf and then new copies of each ancestor on the path to the root; unchanged branches can be reused. Old readers continue from the old root, while new readers see the new root after it is published. In exchange, one update may write several pages along the tree height, and both versions temporarily consume space.
 
-When a leaf changes, COW copies that leaf and each ancestor on the path to the root; unchanged branches are reused. A writer builds a new tree beside the old one and atomically publishes its root. A reader already in progress can keep using the old root without seeing a half-updated page; new readers use the new root. Pages used only by the old version can be reclaimed after its readers finish.
+The root switch must also be safe across a crash. The new root cannot point to pages that have not been made durable; the root must be published atomically or through a recovery protocol that can choose the old or new root after restart. COW alone does not make every write durable or guarantee that every filesystem supports an atomic root update. Pages used only by the old version can be reclaimed once its readers have finished.
 
-For example, updating one key in a four-level tree usually creates at least the pages on that path instead of overwriting pages currently used by readers. The tradeoff is temporary page duplication, write amplification along the tree height, and tracking readers/versions so pages are not reclaimed too early. LMDB is a memory-mapped COW example; an append-style design without sibling links may need to ascend to a parent to find the next leaf during a range scan. COW simplifies reader synchronization, but it does not mean independent writers can publish concurrently without coordination.
+> In the *Database Internals* description of LMDB, data is accessed directly through a memory map and the writer copies branch pages along the root-to-leaf path while old readers keep using the old version. The design described in the book does not use a page cache, WAL, checkpoint, or compaction in the usual way. Since LMDB does not rely on sibling pointers for scans, a range scan may have to ascend to a parent to find the next leaf. These are properties of the specific design, not assumptions to apply to every COW tree.
 
-In the *Database Internals* description, LMDB accesses data directly through a memory map, copies branch pages on the root-to-leaf path, and retains the current root plus the root being built by a transaction. Old readers keep using the old version; its pages are reused only after those readers finish. This describes one LMDB design and does not imply that every COW engine can omit page caches, WAL, or checkpoints.
+## Buffered trees and FD-trees: combine updates
 
-### How is a node update represented in memory?
+A node in memory can be edited directly in page bytes, materialized as an object/native struct and serialized on flush, or accessed through a wrapper that operates on a backing buffer. An intermediate object can make logic easier to organize but increases RAM use because both bytes and objects coexist. A direct buffer avoids a copy but requires careful layout, lifetime, and concurrent-access management. File images, cached pages, and in-memory representations can have separate lifecycles; that separation enables buffering updates and reconciling them later.
 
-An engine can edit bytes in a cached/mapped page directly; materialize the page as an object/native struct and serialize on flush; or use a wrapper that changes the backing buffer as methods run. An object representation can simplify logic but holds both bytes and objects in RAM; a direct buffer avoids a copy but requires careful alignment, lifetime, and concurrent-access control. Keeping the file image, cached page, and in-memory representation as separate lifecycles also allows updates to be buffered and reconciled later.
+### Lazy B-trees and LA-trees
 
-### Lazy B-tree: buffer and reconcile later
+A lazy B-tree keeps updates in a buffer instead of rewriting a page after every change. In the WiredTiger model described by the book, a read combines a base page with its update buffer to see recent state; when the page is flushed, reconciliation merges the updates into a new page image and may split it if it becomes too large. Background work can handle some splits and merges, so a foreground request does not necessarily perform all structural work immediately. The costs move to reads, reconciliation, and flushing; the buffer also consumes memory.
 
-One way to avoid immediate page updates is to materialize a page into a separate in-memory structure and keep deltas in an update buffer. In the WiredTiger-style design described by the book, a read combines the base page with its update buffer to see recent state; on flush, reconciliation merges changes into a page image and may split it if it grows too large. A background thread handles structural work so foreground requests need not immediately write every page.
+An LA-tree attaches buffers to subtrees. Updates enter a buffer near the root; when it fills, a batch moves to the next level and is eventually applied at the leaves. Grouping changes for different nodes reduces random writes and repeated structural updates. In exchange, lookups must account for buffers along the path or combine state across levels, and a flush can create a large background burst. Neither buffering method removes work: each changes where updates are collected and when they are reconciled.
 
-The LA-Tree extends this idea with subtree buffers: inserts enter a buffer near the root; when it fills, changes are batched down a level; at leaves, many changes are applied together. Batching reduces random I/O and repeated splits, but lookups must consider buffers along the path or merge state, and flushes create background work spikes. Measure read amplification and flush latency alongside write throughput.
+### FD-trees: a mutable head and immutable sorted runs
 
-### FD-tree: a head tree plus sorted runs
+An FD-tree keeps a small mutable head B-tree along with multiple immutable sorted runs. When the head fills, data moves into a run; merges and cascades create levels whose sizes grow by a chosen factor, preventing the number of runs from growing without bound. This limits random updates across the full tree, but a key may need to be searched in several runs and compaction must read and rewrite runs.
 
-An FD-tree keeps a small mutable head B-tree and immutable sorted runs. When the head fills, records move into a run; merges proceed through size-growing levels to bound the number of runs. Deletes are recorded as tombstones that hide older items in lower runs; a tombstone can be discarded only after compaction has passed every copy it shadows.
+Fractional cascading uses bridges or fences between sorted arrays. A reader binary-searches the top level; a bridge takes the next search near the target instead of restarting over the entire next array. To keep gaps between bridges bounded, some lower-level elements are sampled into the level above with pointers to their counterparts below. Bridges save repeated search work but use space and must be rebuilt during merges.
 
-Searching several runs may require a binary search at each level. Fractional cascading adds bridges/fences: after a search in an upper level, a pointer leads near the target in the next level, reducing repeated search. Bridges use space and must be rebuilt during merges. The design trades random page updates for sequential append/merge, but pays with read/space amplification and compaction—tradeoffs shared with LSM trees.
+Deletes in runs usually need tombstones to hide older copies at lower levels. A tombstone cannot be discarded merely because a newer record exists; compaction must have passed every copy the tombstone needs to hide. Once it has reached the lowest level and no older copy can remain hidden beneath it, the tombstone can be removed safely. This is the same kind of liveness problem that log-structured indexes must solve.
 
-Think of the levels as sorted arrays. Binary-search the upper array; near the target, a bridge points into a small interval in the next array. The lower level does not need a full search from the beginning, and the gaps between bridges are bounded by sampling elements from a lower level into the upper one. For example, with `[12, 24, 25, 30, 32, 34, 39]` and `[16, 22, 25, 26, 28, 30, 35]`, searching for `28` first narrows the upper array to the area around `25–30`; a bridge starts the next search near the corresponding region. The bridge elements and pointers cost space and must be rebuilt when runs merge.
+## Bw-trees: immutable deltas and a mapping table
 
-### Bw-tree: delta chains and a mapping table
+A Bw-tree keeps base nodes and delta nodes immutable. Each update creates a new delta; a logical page ID is resolved through an in-memory mapping table to find the latest base/chain. The writer uses compare-and-swap (CAS) to replace a mapping entry. If two writers start from the same old pointer, one CAS wins and the other rereads the state and retries. A reader reconstructs the logical node by applying deltas from newest to base.
 
-A Bw-tree keeps an immutable base node and prepends a new delta node for each update. A logical page ID goes through an in-memory mapping table to resolve the latest physical base/delta. A writer creates a delta and uses compare-and-swap to replace the mapping pointer; if two writers expect the old pointer, only one CAS succeeds and the other rereads and retries. A reader reconstructs node state by applying deltas from newest to base.
+The mapping table lets the engine change a node's physical location without immediately rewriting every parent pointer. But a long delta chain makes reads replay many changes, so the engine must consolidate the chain into a new base. After the mapping points to the new base, old pages/deltas may still be in use by an active reader. Epoch-based reclamation waits until no reader from the old epoch remains before reusing that memory/page.
 
-When a chain gets long, consolidation creates a new base and updates the mapping. A split can publish a sibling through a split delta before the parent is updated; readers follow that link so they do not miss keys. A merge also needs a phase that publishes combined contents before changing the parent. Old pages cannot be freed immediately because lock-free readers may still hold pointers; epoch-based reclamation waits for readers from the older epoch to finish. “Lock-free” node updates do not remove contention, retries, structural modifications, or garbage collection.
+A split remains a multi-step structural modification operation (SMO). The engine first consolidates deltas to learn the current contents, creates a sibling page, publishes a split delta containing the separator and sibling link, and only then adds the child pointer to the parent. During that interval, a reader encountering a half-split follows the sibling link. A merge likewise has to make the right node's contents reachable through the left node before removing the right child pointer from the parent. The Bw-tree uses deltas such as abort markers to prevent competing SMOs from editing the same parent; immutable states and CAS coordinate the process, but they do not package an entire split or merge into one CAS.
 
-A structural modification operation (SMO) still takes several steps. For a split, the engine consolidates deltas to learn the current contents, creates a sibling, appends a split delta with a separator/link to the old node, and only then installs the child pointer in the parent. Between the last two steps, a reader may encounter a half-split and follow the sibling link. A merge first links the right node's contents into the left node, then removes the right-child link from the parent. Threads may encounter an unfinished SMO and help complete it; an abort delta on the parent serializes competing splits/merges. This coordinates through immutable states and CAS; it does not make every structural change a single CAS.
+The book calls this node-update approach lock-free/latch-free because writers coordinate through CAS instead of holding an exclusive page latch. That does not mean every request necessarily finishes immediately: contention can make CAS fail and require retries; SMOs, consolidation, and garbage collection still exist. “Lock-free” describes a synchronization mechanism, not a system without contention or maintenance.
 
-### Cache-oblivious: layout across cache levels
+## Cache-oblivious B-trees: reason across memory levels
 
-A cache-aware B-tree chooses node/page size for one transfer unit; a cache-oblivious layout aims to work well without hard-coding block/cache-line size. A van Emde Boas layout recursively places related subtrees in contiguous regions; a dynamic structure can use a packed array with gaps placed according to a density threshold. Inserts move elements to create gaps; a region is rebuilt when density is too high or low. This is an idea for multi-level locality, but updates/relocation and practical implementation are complex, so it is not automatically a production choice.
+Traditional B-trees usually choose page/node size for a particular transfer unit. A cache-oblivious structure aims for good block-transfer costs across memory-hierarchy levels without requiring the algorithm to know the size of each cache line, filesystem block, or disk page in advance. This is a result under a theoretical model; it does not automatically optimize every real access.
 
-## Compare where the cost is paid
+The design in the book combines a static tree with a van Emde Boas layout and a dynamic packed array. The van Emde Boas layout recursively places related subtrees in contiguous regions by splitting the tree by height. The packed array leaves gaps according to a density threshold so inserts can fit; when a region becomes too dense or sparse, elements must move and the region must be rebuilt, with its index updated to follow them. This approach targets locality across memory levels, but relocation and updates are complex. The book's observation that few nonacademic implementations were known at publication time is historical and should not be treated as a statement about the current market.
 
-| Design | Where do writes pay? | Where do reads pay? | Cleanup |
+## Where each variant pays
+
+| Design | Write path | Read path | Maintenance and reclamation |
 | --- | --- | --- | --- |
-| COW | Copy path and temporarily retain old versions | Reader chooses a root version | Reclaim after old readers finish |
-| Lazy buffers | Background batch flush/reconciliation | Merge base with delta buffers | Reconcile, split/merge |
-| FD-tree | Append runs and compact across levels | Search several runs; bridges reduce repeated work | Merge tombstones and runs |
-| Bw-tree | Append deltas and CAS the mapping | Replay the delta chain | Consolidation and epoch GC |
-| Cache-oblivious | Relocate/rebuild regions when density shifts | Locality from recursive layout | Rebuild packed regions |
+| In-place B-tree | Splits/rebalancing may write pages and parents | Search separators; scan leaves/links | Vacuum, compaction, page reuse |
+| COW B-tree | Copy path and publish root | Reader chooses a root version; scan may ascend to a parent | Retain old pages until readers finish |
+| Lazy/LA-tree | Buffer updates, then batch flush/reconcile | Combine base with node/subtree buffers | Flush, reconcile, split/merge |
+| FD-tree | Write a small head, then cascade/merge runs | Search head and multiple runs; bridges reduce repeated search | Merge runs and safely remove tombstones |
+| Bw-tree | Write deltas, CAS mapping, retry under contention | Replay delta chains | Consolidate, perform SMOs, epoch-based reclamation |
+| Cache-oblivious | May move elements or rebuild regions | Use locality across block/cache levels | Maintain density and update the index |
 
-No design removes work; it moves work among foreground writes, the read path, and maintenance. Choose based on read/write balance, tail latency, concurrency, memory, crash recovery, and space-amplification limits.
-
-No variant wins every workload. COW fits snapshots/read concurrency, lazy/delta structures fit append-heavy or buffered writes, and standard B-trees offer predictable access. Evaluate p99, storage amplification, recovery, range scans, and compaction too.
-
-*Database Internals*, chapters 2, 4, and 6, analyze basic B-trees, page split/merge, and variants (LMDB, WiredTiger, FD-tree, Bw-tree, cache-oblivious). See also [B-tree indexes and maintenance](./btree-indexes-and-maintenance).
+No variant eliminates all costs. A design may reduce random writes but increase reads or compaction; immutable pages let readers use a stable version but require old-page reclamation; key order helps scans but requires the write path to preserve that order. Consider read/write balance, range scans, tail latency, RAM, concurrency, crash recovery, and space limits. Measure the real workload instead of inferring speed from the structure's name.
 
 ## Check your understanding
 
-**Why is a separator promoted after a leaf split?** It creates a boundary that lets searches choose the correct child.
+**How can a reader find 25 before the parent has its new separator?** It follows the old parent to P, compares 25 with high key 20, and follows the sibling link to Q. After the parent has separator 25, new lookups can descend directly to Q.
 
-**Does a COW update write only one page?** It usually writes nodes along the root-to-leaf path and then swaps the root.
+**Is a high key the same as a rightmost child pointer?** No. A rightmost pointer lets a parent refer to its final child range; a high key bounds the range served by the current page. A B-link tree combines a high key and sibling link to cross the delayed-parent-update state.
 
-**Does a lazy update eliminate write amplification?** No; it defers/batches writes, while merge/reconciliation still occurs.
+**Does a COW update write only one page?** Usually not. It creates new pages along the path from the leaf to the root and publishes a new root; those pages must be durable and root publication recoverable before the old version is reclaimed.
+
+**Do FD-trees or Bw-trees eliminate merging?** No. FD-trees merge sorted runs; Bw-trees consolidate delta chains. They move some work away from each update and into reads or maintenance.
+
+*Database Internals*, chapters 2, 4, 5, and 6, covers buffering/immutability/ordering, page formats, splits/merges, B-link trees, and COW, lazy B-tree, FD-tree, Bw-tree, and cache-oblivious variants. *Designing Data-Intensive Applications*, 2nd edition, Chapter 4, PDF pp. 149–152, covers abbreviated separators, fanout, leaf links, and the difficulty of keeping leaves physically adjacent on disk. See also [B-tree indexes and maintenance](../btree-indexes-and-maintenance/).

@@ -34,7 +34,7 @@ Hybrid thường push cho follower bình thường và pull các celebrity khi �
 
 ## Fan-out theo batch: cursor phải đi qua tập follower đang thay đổi
 
-Code Chương 8 lưu follower thành ZSET với thời điểm follow làm score, rồi phân trang `ZRANGEBYSCORE` để fan-out theo lô. Nếu lô dừng giữa nhiều follower có cùng score `t`, lần sau bắt đầu từ `t` sẽ đọc lại các member ở đầu nhóm đó vì cận score mặc định inclusive; `ZADD` làm ghi lặp an toàn nhưng task có thể không tiến. Đổi sang cận `> t` thì lại bỏ sót những member còn lại cũng có score `t`.
+ZSET có thể lưu follower với thời điểm follow làm score; `ZRANGE ... BYSCORE` đọc từng khoảng để fan-out theo lô. Nếu lô dừng giữa nhiều follower có cùng score `t`, bắt đầu lại từ `t` sẽ đọc lại các member ở đầu nhóm đó vì cận mặc định bao gồm `t`. `ZADD` làm ghi lặp an toàn nhưng task có thể không tiến; đổi sang cận `> t` lại bỏ qua những member còn lại có cùng score.
 
 Fan-out cần cursor phân biệt được cả score lẫn member. Một cách rõ ràng là giữ index phụ chỉ phục vụ fan-out: mọi follower có cùng score `0`, member là user ID đã chuẩn hóa; đọc `ZRANGE fanout:<author> (last-id + BYLEX LIMIT 0 1000` rồi lưu member cuối làm cursor. `BYLEX` chỉ xác định thứ tự khi tất cả score bằng nhau, nên index này tách khỏi ZSET follower có score thời gian dùng cho UI. Nếu chọn cách lưu khác, vẫn phải chứng minh batch tiếp theo bắt đầu sau đúng cặp `(score, member)` mà không bỏ/đọc lặp.
 
@@ -42,7 +42,7 @@ Tập follower có thể đổi khi job đang chạy. Nếu một follower mới
 
 ## Streaming API và filtering
 
-Streaming API giải quyết một luồng request khác với trang timeline: kết nối HTTP được giữ mở và trả từng event khi có bài phù hợp. Trước khi viết filter, cần quyết định event nào được phát, ai được xem và client được lọc theo tiêu chí nào. Chương 8 chỉ phát event tạo/xóa status; quyền truy cập được để lại như quyết định sản phẩm. Ví dụ server dùng handler riêng cho GET sample và POST filter, đọc identifier cùng tham số lọc, trả lỗi khi endpoint/đầu vào không hợp lệ, rồi mở HTTP chunked response để gửi từng status. Đây là mã Python 2 và server minh họa, không phải thiết kế triển khai hiện đại hoàn chỉnh.
+Luồng cập nhật trực tiếp có request shape khác với trang timeline: server giữ HTTP connection mở bằng Server-Sent Events hoặc dùng WebSocket, rồi gửi event mới khi có bài phù hợp. Trước khi phát event, xác định quyền truy cập, filter, giới hạn kết nối và cách client tiếp tục sau khi mất mạng. Redis chỉ là nơi giữ hoặc phân phối state; service vẫn cần xác thực người nhận, giới hạn tài nguyên và xử lý reconnect/dedup.
 
 Khi tạo hoặc xóa status, ứng dụng publish payload lên channel `streaming:status:`. Mỗi kết nối có subscriber riêng, chạy filter rồi chuyển chunk cho client. Nếu socket client đóng, generator dừng và subscriber cần được đóng/reset; subscriber chậm cũng có thể làm output buffer tăng, nên sách nhắc giới hạn buffer cho nhóm Pub/Sub theo tải và số kết nối. Pub/Sub không lưu event: client mất kết nối sẽ bỏ lỡ bài, vì vậy stream này không thay thế mailbox/cursor có replay. Nếu cần reconnect liên tục, hãy dùng log có ID/cursor như Redis Streams hoặc một broker phù hợp, đồng thời đặt retention. Bản thân hai bước “ghi status rồi publish” trong pipeline không tạo một outbox bền vững; crash giữa cập nhật dữ liệu và publish có thể khiến stream không nhận event dù status đã tồn tại.
 

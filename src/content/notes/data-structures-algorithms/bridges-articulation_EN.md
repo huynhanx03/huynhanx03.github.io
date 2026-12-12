@@ -9,7 +9,7 @@ seriesOrder: 12
 tags: ["bridge", "articulation-point", "low-link", "dfs"]
 description: "Use DFS discovery times and escape paths to identify edges and vertices whose removal disconnects a graph."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In an undirected network, losing a link may split the network; losing a transit node may do the same. Such links are bridges and nodes articulation points. More precisely, deleting a bridge increases the number of connected components; deleting an articulation vertex and all incident edges also increases it.
@@ -23,6 +23,8 @@ On entering u, assign discovery time tin[u] and set low[u]=tin[u]. low[u] is the
 Imagine cutting the tree edge from u to child v. Vertices inside v's subtree remain connected by DFS tree edges. The question is whether another edge escapes upward. Low summarizes whether the subtree can reach u itself or an ancestor above it.
 
 The two adjacency records of an undirected tree edge are not independent routes. At v, skip the exact **edge ID** used from its parent. Skipping every neighbor equal to parent incorrectly discards a distinct parallel edge and loses the alternate route.
+
+Consider only two vertices, 0 and 1, joined by parallel edges `e0` and `e1`. If DFS travels from 0 to 1 along `e0`, vertex 1 skips exactly `e0`; `e1` remains an alternate route to 0. Thus `tin[0]=0`, `tin[1]=1`, `low[1]=0`, and `low[1]>tin[0]` is false: `e0` is not a bridge. If the code skips every edge whose other endpoint is parent 0, it also discards `e1`, leaves `low[1]=1`, and falsely reports a bridge.
 
 ## Why does a bridge require strict inequality?
 
@@ -59,3 +61,8 @@ Each adjacency record is processed once, giving O(V+E) time and O(V) auxiliary a
 **Check your understanding:** What is low[3]? Why `>` for bridges but `>=` for articulation? Is a degree-five root necessarily articulation?
 
 **Explanation:** low[3]=3 because no back edge escapes. An alternate route to the parent saves an edge deletion, but disappears if that parent vertex is deleted. A degree-five root can have only one DFS child when its branches interconnect; count DFS children rather than degree.
+
+## References
+
+- Robert Tarjan, [“Depth-First Search and Linear Graph Algorithms”](https://epubs.siam.org/doi/10.1137/0201010), *SIAM Journal on Computing*, 1972, biconnectivity section: DFS lowpoints, the articulation condition `low[child] >= tin[parent]`, disconnected components, and a linear bound.
+- Robert Tarjan, [“A Note on Finding the Bridges of a Graph”](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1974/29303.html), UC Berkeley Technical Report ERL-M427, 1974: proves that a tree edge is a bridge when no edge connects its subtree to the rest of the graph; this note expresses that escape condition with DFS low-link values.

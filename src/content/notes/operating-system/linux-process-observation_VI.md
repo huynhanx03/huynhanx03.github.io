@@ -1,58 +1,87 @@
 ---
-title: "Quan sát process trên Linux: trạng thái, CPU time và load average"
+title: "Quan sát process trên Linux: trạng thái, thread và system call"
 category: "Operating System"
-tags: ["linux", "process", "monitoring", "scheduling"]
-description: "Đọc ps, top, /proc và load average theo đúng ý nghĩa, tránh nhầm tải cao với CPU luôn bận."
-updated: 2026-10-16
+tags: ["linux", "process", "monitoring", "strace"]
+description: "Đọc snapshot và hoạt động theo thời gian của process; lần theo file descriptor, thread và lời gọi kernel."
+updated: 2026-10-28
 translationKey: "operating-system/linux-process-observation"
 ---
 
-Scheduler quyết định ai chạy, nhưng khi máy chậm ta cần quan sát trạng thái process và tài nguyên. Lệnh `ps`, `top`, `/proc` và công cụ thống kê cung cấp các góc nhìn khác nhau; không có một cột duy nhất trả lời đầy đủ “vì sao chậm”.
+Một process là một góc nhìn hữu ích để quan sát chương trình đang chạy, nhưng process không phải lúc nào cũng là đơn vị nhỏ nhất dùng CPU. Linux quản lý các task có thể gồm nhiều thread; các thread trong một process chia sẻ phần lớn không gian địa chỉ và tài nguyên, nhưng được scheduler chạy riêng. Muốn hiểu một ứng dụng chậm, cần biết đang quan sát process, thread hay thao tác mà chúng chờ.
 
-## Process state không phải phần trăm CPU
+## Snapshot và theo dõi liên tục
 
-Trạng thái trong `ps` thường phân biệt running/runnable, interruptible sleep, uninterruptible sleep, stopped và zombie, với ký hiệu cụ thể tùy công cụ. Một process ở trạng thái runnable có thể đang chạy hoặc đang chờ CPU. Một process ngủ có thể đang chờ I/O hoặc sự kiện đồng bộ; CPU thấp của nó không chứng minh nó khỏe.
+`ps` chụp danh sách process tại một thời điểm. Dùng nó để xem PID, PPID, user, state và command; các cột tùy chọn giúp thu hẹp điều tra. Ví dụ `ps -eo pid,ppid,user,stat,etime,pcpu,pmem,comm --sort=-pcpu` sắp process theo CPU tại thời điểm chụp. Đây không phải lịch sử: process ngắn hạn có thể biến mất trước khi lệnh chạy.
 
-Zombie đã kết thúc nhưng chưa được parent thu nhận, không tiêu thụ CPU như process chạy. Uninterruptible sleep thường liên quan chờ kernel/resource; gửi tín hiệu kết thúc không nhất thiết làm thao tác đang chờ biến mất ngay.
+`top` cập nhật màn hình liên tục. Mặc định các process đang dùng CPU nhiều thường ở đầu danh sách; có thể lọc theo user, sắp theo CPU/RAM hoặc theo dõi một PID. `htop` là công cụ tùy chọn có giao diện khác. Cột và cách tính CPU thay đổi theo công cụ; đọc chú giải thay vì giả sử mọi màn hình dùng cùng một mẫu số.
 
-## CPU time và wall-clock time
+`/proc` là giao diện pseudo-filesystem tới thông tin kernel, không phải thư mục chứa file log bất biến. `/proc/PID/status`, `/proc/PID/stat`, `/proc/PID/fd` và `/proc/PID/task` cho thấy các góc nhìn khác nhau; quyền truy cập có thể bị giới hạn theo user hoặc cấu hình `hidepid`.
 
-Wall-clock time đo thời gian đồng hồ từ đầu tới cuối. User CPU time đo thời gian chạy trong user mode; system CPU time đo thời gian kernel thực hiện thay mặt process. Một công việc mất 10 giây nhưng chỉ dùng 1 giây CPU có thể dành phần lớn thời gian chờ I/O hoặc lock.
+## Trạng thái trả lời “đang chạy hay đang chờ?”
 
-Trên đa lõi, tổng CPU time qua các thread có thể lớn hơn wall-clock duration vì nhiều thread chạy song song. Phần trăm CPU trong công cụ có thể chuẩn hóa theo một lõi hoặc toàn máy; cần đọc chú giải công cụ.
+Ký hiệu trạng thái phụ thuộc `ps`/`top`, nhưng thường có thể phân biệt:
 
-## Load average không phải CPU utilization
+- **Running/runnable:** process đang chạy hoặc đã sẵn sàng nhưng đợi CPU.
+- **Interruptible sleep:** đang đợi sự kiện; tín hiệu có thể đánh thức hoặc kết thúc việc chờ.
+- **Uninterruptible sleep (`D` trong nhiều công cụ):** đang đợi một thao tác kernel không thể ngắt ngay, thường liên quan I/O. Tín hiệu kết thúc có thể chỉ có hiệu lực sau khi thao tác chờ trở về.
+- **Stopped/traced:** bị dừng bởi job control, debugger hoặc tracer.
+- **Zombie (`Z`):** đã kết thúc nhưng parent chưa thu nhận exit status. Zombie không chạy và không dùng CPU; điều cần tìm là vì sao parent chưa reap nó.
 
-Load average trên Linux là số trung bình các task runnable và một số task đang chờ không ngắt được theo định nghĩa kernel, được làm mượt theo các khoảng thời gian. Nó không phải phần trăm CPU. Load 4 có thể bình thường trên máy nhiều CPU, nhưng có thể báo xếp hàng trên máy nhỏ; cũng cần xét task bị block.
+State là ảnh chụp tại đúng lúc đọc. Một process đổi giữa runnable và sleeping rất nhanh; một chữ `D` đơn lẻ không chứng minh thiết bị hỏng. So nhiều lần và đối chiếu I/O, log, parent-child relationship.
 
-So load average với số CPU logic là dấu hiệu sơ bộ, không phải kết luận. Kết hợp `uptime`, `top`, `vmstat`, thông tin I/O wait và phân tích process để tìm xem công việc đang chạy hay chờ.
+## Process và thread
 
-## Một quy trình điều tra
+Thread là một task được scheduler lập lịch. Các thread cùng process thường chia sẻ address space, file descriptor và nhiều trạng thái khác; mỗi thread vẫn có TID và stack/CPU state riêng. Thread có thể chạy song song trên nhiều core, nên tổng CPU time của các thread có thể lớn hơn thời gian đồng hồ từ lúc bắt đầu tới lúc kết thúc.
 
-1. Ghi nhận thời điểm, triệu chứng và liệu ảnh hưởng toàn máy hay một ứng dụng.
-2. Dùng `ps`/`top` xác định process/thread dùng CPU hoặc giữ nhiều bộ nhớ.
-3. Xem task ở trạng thái runnable, sleeping hay uninterruptible.
-4. Dùng `vmstat`/`iostat`/`pidstat` khi có để phân biệt CPU, bộ nhớ và I/O.
-5. Dùng `strace` hoặc tracing có chọn lọc để tìm system call chờ; tracing có overhead nên áp dụng cẩn thận.
+Mặc định `ps` và `top` thường nhóm hoặc chỉ hiện process. Với procps-ng, `ps -L -p PID -o pid,lwp,stat,pcpu,comm` hiện thread ID và `top -H -p PID` bật góc nhìn từng thread. Dùng thread view khi CPU toàn process cao nhưng cần tìm thread nào thực sự bận. Gửi tín hiệu tới một TID riêng thường không phải cách xử lý an toàn nếu chưa hiểu cách chương trình tạo và đồng bộ thread.
 
-Lệnh và cột có thể khác giữa distro/util-linux/procps. Tránh chạy `kill -9` như bước đầu: trước hết hiểu process đang làm gì, sau đó dùng tín hiệu phù hợp để yêu cầu shutdown sạch.
+## CPU time khác thời gian trôi qua
 
-## Tóm tắt
+`time command` đo ba đại lượng:
 
-- Process state, CPU time và load average đo các khía cạnh khác nhau.
-- Runnable có thể đang chạy hoặc chờ CPU; sleeping thường chờ sự kiện.
-- Wall time có thể lớn dù CPU time nhỏ do chờ I/O/lock.
-- Load average không phải CPU percent; diễn giải cùng số CPU và trạng thái task.
-- Chẩn đoán nên kết hợp nhiều công cụ theo giả thuyết cụ thể.
+- **real:** thời gian trôi qua từ đầu tới cuối, gồm cả lúc chờ CPU, disk, network hoặc lock.
+- **user:** thời gian CPU chạy mã ở user mode.
+- **sys:** thời gian CPU chạy kernel thay mặt chương trình.
+
+Nếu `real` lớn hơn nhiều so với `user + sys`, chương trình có thể đang chờ tài nguyên; đây là đầu mối chứ chưa phải chẩn đoán. Trên chương trình đa thread, tổng user/system CPU có thể lớn hơn real vì nhiều core chạy đồng thời. Shell thường có lệnh `time` riêng; `/usr/bin/time` cung cấp thêm các số liệu như page fault và maximum resident set size.
+
+## File đang mở và đường dẫn đang được dùng
+
+Trong Unix, file descriptor trỏ tới đối tượng kernel đang mở: regular file, directory, pipe, socket, device hoặc event handle. Tên file bị xóa khỏi directory không đồng nghĩa process đã đóng descriptor. `lsof -p PID` liệt kê đối tượng process đang giữ; `lsof /path` tìm process đang tham chiếu đường dẫn đó. Lệnh có thể cần quyền cao hơn để nhìn thấy process của user khác và có thể đọc lượng dữ liệu lớn.
+
+`/proc/PID/fd` hiển thị symbolic link cho descriptor của process. Kết hợp với trạng thái process và dung lượng filesystem để phát hiện trường hợp file đã unlink nhưng vẫn chiếm dung lượng vì descriptor chưa đóng.
+
+## Tracing khi log chưa giải thích được
+
+`strace` ghi system call mà process yêu cầu kernel thực hiện cùng kết quả/error. Chạy `strace -f -o trace.log command ...` để theo cả process con và ghi ra file; `strace -p PID` gắn vào process đang chạy khi quyền cho phép. Lọc theo system call hoặc thời gian có thể giúp tìm file không tồn tại, permission bị từ chối, kết nối lỗi hoặc lời gọi bị chặn. Output thường rất lớn và tracer làm thay đổi timing; tránh dùng lâu hoặc gom dữ liệu nhạy cảm không cần thiết.
+
+`ltrace` quan sát một số lời gọi thư viện động ở ranh giới user space; nó không thay thế `strace`, có giới hạn với binary tĩnh, tối ưu hóa và cơ chế bảo mật. Chỉ dùng khi câu hỏi liên quan đúng tới lời gọi thư viện.
+
+## Cách điều tra một process chậm
+
+1. Ghi PID, parent, user, thời điểm và triệu chứng.
+2. So snapshot `ps` với chuỗi thời gian `top`/`pidstat`; xác định process hay một thread đang dùng CPU.
+3. Đọc state cùng `wchan`, file đang mở và log để tìm chỗ chờ.
+4. So `real`, `user`, `sys` để phân biệt chạy CPU với chờ.
+5. Dùng `strace` hoặc profiler có mục tiêu nếu đã có giả thuyết cụ thể; nhớ overhead và dữ liệu nhạy cảm.
+6. Xác nhận kết quả bằng cùng một phép đo sau khi sửa nguyên nhân.
+
+Không dùng `kill -9` làm bước đầu. Khi process còn phản hồi, tín hiệu shutdown bình thường cho chương trình cơ hội flush dữ liệu và đóng tài nguyên.
 
 ## Tự kiểm tra
 
-**Load average 8 luôn đồng nghĩa CPU 800%?** Không. Load average không phải phần trăm sử dụng CPU.
+**Process có 8 thread chạy đủ tải trên 8 core; tổng CPU time có thể lớn hơn real time không?** Có, vì CPU time cộng trên các thread/core.
 
-**Process đang ngủ có thể là nguyên nhân độ trễ?** Có. Nó có thể đang chờ I/O hoặc lock.
+**Một file bị unlink có thể tiếp tục chiếm dung lượng không?** Có. Process còn giữ descriptor thì filesystem chưa thể thu hồi inode và blocks.
 
-**Zombie cần kill để dừng?** Nó đã dừng rồi; parent cần thu nhận trạng thái.
+**`strace` cho biết trực tiếp nguyên nhân gốc của mọi lỗi không?** Không. Nó cho thấy system call và kết quả ở ranh giới kernel; cần diễn giải trong ngữ cảnh chương trình.
 
 ## Đọc tiếp
 
-Để đọc sâu cách hệ thống ghi log và giám sát tài nguyên Linux, xem topic **Linux System**.
+[Giám sát tài nguyên và cgroups trên Linux](../linux-resource-monitoring-cgroups/) nối process với CPU, memory và I/O toàn máy. Bài [Cgroup: giới hạn CPU, memory và số process](../linux-cgroups-cpu-memory-pids/) đi sâu vào giới hạn hiện đại theo nhóm.
+
+## Tài liệu tham khảo
+
+- [`proc(5)`](https://man7.org/linux/man-pages/man5/proc.5.html), [`ps(1)`](https://man7.org/linux/man-pages/man1/ps.1.html), [`top(1)`](https://man7.org/linux/man-pages/man1/top.1.html)
+- [`lsof(8)`](https://man7.org/linux/man-pages/man8/lsof.8.html), [`strace(1)`](https://man7.org/linux/man-pages/man1/strace.1.html), [`ltrace(1)`](https://man7.org/linux/man-pages/man1/ltrace.1.html)
+- [`time(1)`](https://man7.org/linux/man-pages/man1/time.1.html)

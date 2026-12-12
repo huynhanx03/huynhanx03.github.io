@@ -9,7 +9,7 @@ seriesOrder: 20
 tags: ["suffix-array", "lcp", "suffix-tree", "approximate-matching"]
 description: "Lập chỉ mục mọi hậu tố và tìm mẫu khi cho phép lỗi chỉnh sửa."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một văn bản cố định nhận hàng nghìn mẫu tìm kiếm. Quét lại cả văn bản với KMP cho từng mẫu sẽ tốn nhiều lượt đọc. Lập chỉ mục mọi hậu tố giúp đổi cách hỏi: những hậu tố nào bắt đầu bằng mẫu này? Nhưng nếu cho phép gõ sai một ký tự, câu hỏi đã đổi và chỉ mục khớp chính xác chưa tự giải được.
@@ -61,7 +61,16 @@ Byte, rune hay grapheme cũng đổi “một lỗi”. Một chữ có dấu UT
 {"id":"approximate-matching","preset":"normal"}
 ```
 
-Với mẫu cat trong văn bản xcuty, kết quả ở cột sau chữ t là 1: chọn đoạn cut, thay a thành u. Chữ x đầu văn bản không bị tính là một phép xóa/chèn bắt buộc vì hàng đầu bằng 0 cho phép bắt đầu sau nó. Nếu dùng dp[0][j]=j của khoảng cách hai chuỗi đầy đủ, ta lại tính cả phần tiền tố văn bản không cần khớp.
+Với mẫu `cat` trong văn bản `xcuty`, bảng dưới đây cho thấy đường đi tới kết quả. Hàng là tiền tố mẫu; cột là tiền tố văn bản:
+
+| Tiền tố mẫu / văn bản | ∅ | x | xc | xcu | xcut | xcuty |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ∅ | 0 | 0 | 0 | 0 | 0 | 0 |
+| c | 1 | 1 | 0 | 1 | 1 | 1 |
+| ca | 2 | 2 | 1 | 1 | 2 | 2 |
+| cat | 3 | 3 | 2 | 2 | 1 | 2 |
+
+Giá trị `dp[3][4]=1` ứng với đoạn `cut`. Truy ngược theo các ô trước đó đi chéo từ `(3,4)` qua `(2,3)` và `(1,2)` tới hàng 0 ở cột 1; vì thế đoạn bắt đầu sau chữ `x`, tức `t[1:4)`. Chữ x không bị tính phí vì hàng đầu bằng 0 cho phép bỏ qua mọi tiền tố văn bản. Nếu dùng `dp[0][j]=j` như khoảng cách hai chuỗi đầy đủ, ta sẽ tính cả tiền tố không cần khớp.
 
 Các ô dp[m][j] cho chi phí tốt nhất với điểm cuối j. Lấy các cột có giá trị ≤k nếu cần mọi điểm cuối đạt ngưỡng; muốn vị trí bắt đầu hoặc đường sửa thì lưu truy vết/thông tin nguồn, không suy ra từ chỉ một số chi phí. Một điểm cuối có thể có nhiều đoạn tối ưu; API phải chọn cách trả.
 
@@ -77,4 +86,4 @@ DP có O(mn) thời gian, O(mn) bộ nhớ nếu giữ bảng để truy vết; 
 
 ## Đọc tiếp
 
-[Kasai và cộng sự — Linear-Time Longest-Common-Prefix Computation](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) giải thích LCP. [Ukkonen — On-line construction of suffix trees](https://www.cs.helsinki.fi/u/ukkonen/SuffixT1withFigs.pdf) là nguồn gốc xây suffix tree trực tuyến. Bài [suffix array chuyên sâu](/vi/notes/data-structures-algorithms/suffix-array-construction/) tiếp tục từ bảng ví dụ sang cách xây.
+[Sellers — *The Theory and Computation of Evolutionary Distances: Pattern Recognition*](https://www.cin.ufpe.br/~paguso/courses/if767/bib/Sellers_1980.pdf), §3, đặt giá trị hàng đầu bằng 0 để tìm các đoạn của văn bản và truy vết điểm bắt đầu. [Kasai và cộng sự — Linear-Time Longest-Common-Prefix Computation](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) giải thích LCP. [Ukkonen — On-line construction of suffix trees](https://www.cs.helsinki.fi/u/ukkonen/SuffixT1withFigs.pdf) trình bày cách xây suffix tree trực tuyến. Bài [suffix array chuyên sâu](/vi/notes/data-structures-algorithms/suffix-array-construction/) tiếp tục từ bảng ví dụ sang cách xây.

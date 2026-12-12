@@ -9,7 +9,7 @@ seriesOrder: 1
 tags: ["algorithm-design", "correctness", "invariant", "go"]
 description: "From a precise contract to a one-pass algorithm: examples, representation, invariants, correctness, and edge cases."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In `[7,2,2,5]`, is the second-smallest element 2 or 5? Counting positions in sorted order gives 2; asking for the **second-smallest distinct value** gives 5. Code can be fast and syntactically correct while solving the wrong problem because these interpretations define different contracts.
@@ -37,6 +37,18 @@ Constraints include permission to modify input. `sort.Ints(a)` changes the calle
 Copy the sequence, sort it, and find the first value different from the first. The example becomes [2,2,5,7]; skip both twos and reach 5. Everything later is no smaller, proving 5 is the answer. If no different value appears, the second rank does not exist.
 
 With the corresponding sorting algorithm, this costs O(n log n) time and O(n) memory to preserve input. It remains useful as a simple reference for small cases even if not optimal. Improvements must preserve the contract, rather than merely agree on one example.
+
+## When no approach is obvious, look for repeated work
+
+A useful clue often starts with a concrete question: which operation is repeated, and can we keep information that avoids recomputing it?
+
+- If the program repeatedly asks “have I seen this value?”, consider a set or hash table.
+- If it repeatedly needs the smallest or largest item in a changing collection, see whether a priority queue fits.
+- For many range-sum queries on static data, prefix sums can avoid adding every element again; updates may call for a different structure.
+- If different choices lead to the same smaller problems, try defining states and the relationships between them.
+- If sorting makes a condition monotone, ask whether two pointers or binary search can use that structure.
+
+These clues generate candidates; they are not “keyword means data structure.” A heap cannot answer every range query, and dynamic programming helps only when the state retains enough information and its dependencies can be evaluated in an order. After forming an idea, return to the contract, small examples, and proof to check it.
 
 To eliminate sorting, identify the information actually needed after each input value. The two smallest distinct values of a prefix do not require remembering all other values in order. Two values plus flags indicating whether each exists are enough.
 
@@ -98,15 +110,15 @@ func SecondDistinctMin(values []int) (int, bool) {
 
 The two continue statements finish processing the first and duplicate cases. Consequently, the final second-value branch sees only values greater than first. Saving the old first before assigning first=x is essential; reversing those writes loses the second-place candidate.
 
-Prove correctness by induction on the prefix length. Initially, both flags are false, matching an empty prefix. Assuming the invariant before x, the three cases cover all possibilities and preserve the two best distinct values of the new prefix. At termination, the prefix is the whole sequence, so second is correct whenever hasSecond is true.
+Check the invariant with three questions. **Initialization:** the empty prefix has both flags false, so the claim holds. **Each iteration:** assuming it holds before x, the three update cases cover every possibility and preserve the two smallest distinct values of the new prefix. **Termination:** the loop has read the whole sequence, so second is the answer when hasSecond is true. This is induction on prefix length, written to match the loop's actual steps.
 
-Each element takes a constant number of checks: O(n) time and O(1) auxiliary memory. In the model of reading an unsorted sequence, every element must be examined in the worst case because an unseen element could be very small and change the answer. Linear time is therefore optimal in this model; that does not prove one implementation is universally fastest in elapsed time.
+Each element takes a constant number of checks: O(n) time and O(1) auxiliary memory. Here is why sublinear time cannot be guaranteed for every unsorted input: if an algorithm has seen 1, 2, ..., n−1 but skips one position, that value could be −1 (making the second-smallest value 1) or n (making it 2). It cannot distinguish those inputs without reading the position. Any exact algorithm must therefore inspect every element in the worst case. This is a lower bound for this input model, not a claim that one implementation is always fastest in practice.
 
 ## Choose cases according to the reasoning branches
 
 Beyond the opening table, consider a minimum at the end, interleaved duplicates, and MaxInt in the data. Each case targets a branch or an invalid sentinel. Recording state after each step exposes logical errors earlier than adding conditions by intuition. Comparing with the sorting solution on small inputs can also reveal counterexamples.
 
-The same approach transfers: define the contract and boundaries, find a simple solution, choose sufficient state, state an invariant, assess costs against constraints, then implement and compare. Discovering a missing assumption can send you back to an earlier step; this is not a ritual performed only once.
+Reuse the same line of thought on another problem: clarify the contract and edge cases; build an easy-to-check solution; look for repeated work to generate an idea; choose sufficient state; prove each step; then assess time, memory, and effects on input. A counterexample may reveal a missing assumption and send you back to revise the contract or idea. Problem solving moves back and forth this way rather than following a checklist only once.
 
 ## Extend the problem and assess your argument
 
@@ -115,3 +127,8 @@ The same approach transfers: define the contract and boundaries, find a simple s
 **Guidance:** Keep three values and presence flags, with strict decreasing order among existing ranks. A new maximum moves the old first to second and old second to third; save values in an order that does not overwrite them prematurely. A value equal to any retained rank adds nothing distinct and is skipped. Explain why all retained ranks remain the best three of the prefix; merely naming three variables is not a correctness proof.
 
 Continue with [complexity](/en/notes/data-structures-algorithms/complexity/) to distinguish upper from tight bounds and worst-case from amortized costs.
+
+## Further reading
+
+- [MIT 6.006, Lecture 1: Introduction](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/477c78e0af2df61fa205bcc6cb613ceb_MIT6_006S20_lec1.pdf): defines problems through inputs and correct outputs, proves algorithms by induction, analyzes efficiency against input size, and introduces reduction to known problems or designing a new solution.
+- [MIT 6.006, Lecture 20: Course Review](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/aa4f264093faf990054cc4820553bb46_MIT6_006S20_lec20.pdf): reviews recognizing known problems, brute force, divide and conquer, dynamic programming, and greedy/incremental design.

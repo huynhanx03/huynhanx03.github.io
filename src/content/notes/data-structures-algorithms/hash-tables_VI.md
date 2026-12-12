@@ -8,8 +8,15 @@ series: "DSA cơ bản"
 seriesOrder: 8
 tags: ["hash-table", "collision", "load-factor", "go"]
 description: "Hàm băm, chaining, open addressing, rehash và các giới hạn của O(1) kỳ vọng."
+sources:
+  - title: "Hashing — MIT 6.006, Spring 2020, Lecture 4"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/ce9e94705b914598ce78a00a70a1f734_MIT6_006S20_lec4.pdf"
+  - title: "Hashing — Virginia Tech OpenDSA CS3114/5040, Spring 2026"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/CS3S26masternotes/html/Hashing.html"
+  - title: "The Go Programming Language Specification — map types"
+    url: "https://go.dev/ref/spec#Map_types"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Bạn đếm số lần xuất hiện của từng từ. Một slice các cặp từ–số lần sẽ phải tìm từ cũ trước mỗi lần tăng; nếu nhiều từ khác nhau, việc tìm có thể lặp lại rất lâu. Bảng băm dùng một hàm từ khóa đến vị trí để thu hẹp nơi cần tìm, rồi vẫn so khóa thật để xác nhận.
@@ -45,6 +52,8 @@ Separate chaining cho mỗi bucket một danh sách hoặc cấu trúc chứa kh
 ```
 
 Với m bucket, n khóa, load factor `α=n/m`. Dưới giả định phân bố đều, số mục phải xét kỳ vọng liên quan đến α, nên tra cứu expected `O(1+α)` khi hash/equality hằng số. Giữ α bị chặn giúp kỳ vọng hằng số. Nếu mọi khóa vào một chain, tra cứu có thể O(n); tăng bảng mà hash vẫn dồn cùng một nơi chưa tự sửa hết vấn đề.
+
+Từ “kỳ vọng” phải đi cùng mô hình xác suất. Mô hình băm đều giả định từng khóa được đưa độc lập và đều vào một trong m bucket. Một cách lý thuyết khác là chọn ngẫu nhiên hàm băm từ một họ phổ quát, sao cho xác suất hai khóa cố định va chạm không quá `1/m`; khi đó kỳ vọng lấy theo lựa chọn hàm băm. Với hàm cố định và đầu vào được cố ý chọn để va chạm, bảo đảm vẫn có thể giảm về O(n).
 
 Chaining dễ xử lý xóa và có thể chứa nhiều mục hơn số bucket, nhưng liên kết/đối tượng con thêm bộ nhớ, cấp phát và truy cập gián tiếp. Cách lưu chain không bắt buộc là linked list; phân tích cụ thể phụ thuộc cấu trúc được chọn.
 

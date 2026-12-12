@@ -9,7 +9,7 @@ seriesOrder: 12
 tags: ["counting-sort", "radix-sort", "bucket-sort", "key-range"]
 description: "Understand the key-range, digit, stability, and distribution assumptions behind sorting beyond comparison bounds."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 If every record has a score from zero to a hundred, count 101 groups and emit them by score instead of comparing record pairs. Knowing the key domain permits operations outside the comparison-only model. That is why counting, radix, and bucket sort can be linear **under specific conditions**.
@@ -67,3 +67,8 @@ Under independent roughly uniform input and m proportional to n, expected bucket
 **Explanation:** Scanning/initializing/storing a billion slots dominates a thousand records. O(n log n) comparison sorting or appropriately represented/base-chosen radix sorting are more practical candidates. A later pass does not guarantee repairing lower-digit order destroyed inside equal higher digits; the LSD invariant has failed. Counting must preserve A before C and retain payloads; cumulative ends `[1,2,4]` plus reverse placement put them at indices two and three.
 
 No comparison bound is violated: these methods exploit key-domain indices, digits, or distributions beyond pairwise comparisons. A “linear” claim must state the k,d,b conditions under which it is linear in n.
+
+## Further reading
+
+- [MIT 6.006, Lecture 5: Linear Sorting](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec5/): direct-access sorting, stable counting sort, radix sort, and the key assumptions behind linear time.
+- [Cornell CS 2110, Sorting analysis](https://www.cs.cornell.edu/courses/cs2110/2019su/lectures/lec18-sorting.html): comparison-sort lower bounds and the distribution assumption behind bucket sort.

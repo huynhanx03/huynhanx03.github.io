@@ -31,7 +31,7 @@ const localeSwitchUrl = ((await getTopicGuides(locale === 'vi' ? 'en' : 'vi')).s
 const schemas = buildLocalizedPageSchemas({ site, locale, urls, name: guide.title, description: guide.description, homeLabel: copy.nav.home, items: guide.steps.map((step) => ({ name: step.note.data.title, url: absoluteSiteUrl(notePath(step.note), Astro.site ?? Astro.url) })) });
 ---
 <PortfolioLayout title={`${guide.title} | ${copy.notes.topic} | ${site.name}`} description={guide.description} locale={locale} canonicalUrl={urls.canonical} alternateUrls={urls.alternateUrls} localeSwitchUrl={localeSwitchUrl} structuredData={schemas}>
-  <article class="container topic-guide-page" data-topic-guide={guide.slug} data-topic-guide-total={guide.steps.length}>
+  <article class="container topic-guide-page" data-topic-guide={guide.slug}>
     <header class="topic-guide-page-header">
       <a class="back-link" href={sitePath(`/${locale}/notes`)}>← {copy.notes.title}</a>
       <p class="eyebrow">{copy.notes.topic}</p>
@@ -76,30 +76,35 @@ const schemas = buildLocalizedPageSchemas({ site, locale, urls, name: guide.titl
       </section>)}
     </div>
   </article>
-  <script is:inline>
-    const guide = document.querySelector('[data-topic-guide]');
-    const storageKey = `notes-topic-guide:${guide?.dataset.topicGuide}`;
-    const checks = [...document.querySelectorAll('[data-topic-guide-check]')];
-    const progress = document.querySelector('[data-topic-guide-progress]');
-    const progressFill = document.querySelector('[data-topic-guide-progress-fill]');
-    const progressCount = document.querySelector('[data-topic-guide-progress-count]');
-    let completed = new Set();
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      if (Array.isArray(saved)) completed = new Set(saved.filter((key) => typeof key === 'string'));
-    } catch {}
+  <script>
+    import { loadTopicGuideProgress, saveTopicGuideProgress } from '../../../../lib/notes/topic-guide-progress';
+
+    const guide = document.querySelector<HTMLElement>('[data-topic-guide]');
+    const guideSlug = guide?.dataset.topicGuide;
+    const checks = [...document.querySelectorAll<HTMLInputElement>('[data-topic-guide-check]')];
+    const progress = document.querySelector<HTMLElement>('[data-topic-guide-progress]');
+    const progressFill = document.querySelector<HTMLElement>('[data-topic-guide-progress-fill]');
+    const progressCount = document.querySelector<HTMLElement>('[data-topic-guide-progress-count]');
+    let completed = new Set<string>();
+    if (guide && guideSlug) {
+      try {
+        completed = loadTopicGuideProgress(localStorage, guideSlug);
+      } catch {}
+    }
     const updateProgress = () => {
       const count = checks.filter((check) => check.checked).length;
-      progress.setAttribute('aria-valuenow', String(count));
-      progressCount.textContent = `${count} / ${checks.length} ${document.documentElement.lang === 'vi' ? 'đã hoàn thành' : 'completed'}`;
-      progressFill.style.width = `${checks.length ? (count / checks.length) * 100 : 0}%`;
+      progress?.setAttribute('aria-valuenow', String(count));
+      if (progressCount) progressCount.textContent = `${count} / ${checks.length} ${document.documentElement.lang === 'vi' ? 'đã hoàn thành' : 'completed'}`;
+      if (progressFill) progressFill.style.width = `${checks.length ? (count / checks.length) * 100 : 0}%`;
     };
     checks.forEach((check) => {
-      check.checked = completed.has(check.dataset.topicGuideCheck);
+      check.checked = completed.has(check.dataset.topicGuideCheck!);
       check.addEventListener('change', () => {
-        if (check.checked) completed.add(check.dataset.topicGuideCheck);
-        else completed.delete(check.dataset.topicGuideCheck);
-        try { localStorage.setItem(storageKey, JSON.stringify([...completed])); } catch {}
+        if (check.checked) completed.add(check.dataset.topicGuideCheck!);
+        else completed.delete(check.dataset.topicGuideCheck!);
+        if (guideSlug) {
+          try { saveTopicGuideProgress(localStorage, guideSlug, completed); } catch {}
+        }
         updateProgress();
       });
     });

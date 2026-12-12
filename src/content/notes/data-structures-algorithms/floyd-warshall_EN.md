@@ -9,7 +9,7 @@ seriesOrder: 14
 tags: ["floyd-warshall", "all-pairs-shortest-path", "dynamic-programming"]
 description: "A three-loop DP with explicit invariants, infinity handling, and negative-cycle boundaries."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A single-source algorithm answers only one row of an all-pairs distance table. Floyd–Warshall builds the entire table through a DP over permitted intermediate vertices. It uses `O(V³)` time and `O(V²)` memory, fitting small or medium graphs; on very large sparse graphs, repeated single-source algorithms may be preferable depending on weights.
@@ -66,6 +66,52 @@ A final `dist[k][k]<0` indicates a negative closed walk involving `k`. If `i` re
 
 For example, `0→1(1),1→2(-2),2→1(1)` has a negative cycle between 1 and 2; add `2→3(1)`. Routes from 0 to 1,2,3 are affected. An isolated vertex 4 still has self-distance 0 and cannot reach the others. To return pair distances, mark every pair that can pass through some negative-diagonal `k`; to detect any negative cycle, checking the diagonal suffices.
 
+After Floyd–Warshall, mark `(i,j)` when some `k` satisfies all three conditions: `dist[k][k]<0`, `i` can reach `k`, and `k` can reach `j`. The Go code below assumes `inf` is the matrix sentinel and finite distance additions have already been guaranteed not to overflow:
+
+```go
+func MarkUnbounded(dist [][]int64, inf int64) [][]bool {
+	n := len(dist)
+	affected := make([][]bool, n)
+	for i := range affected {
+		affected[i] = make([]bool, n)
+	}
+
+	for k := 0; k < n; k++ {
+		if dist[k][k] >= 0 {
+			continue
+		}
+		for i := 0; i < n; i++ {
+			if dist[i][k] == inf {
+				continue
+			}
+			for j := 0; j < n; j++ {
+				if dist[k][j] != inf {
+					affected[i][j] = true
+				}
+			}
+		}
+	}
+	return affected
+}
+```
+
+For the example, the classification matrix after marking is:
+
+| From / to | 0 | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `0` | `−∞` | `−∞` | `−∞` | `∞` |
+| 1 | `∞` | `−∞` | `−∞` | `−∞` | `∞` |
+| 2 | `∞` | `−∞` | `−∞` | `−∞` | `∞` |
+| 3 | `∞` | `∞` | `∞` | `0` | `∞` |
+| 4 | `∞` | `∞` | `∞` | `∞` | `0` |
+
+Here `−∞` means no finite minimum exists; `∞` means no path exists. Pair 0→0 remains finite because the cycle cannot reach 0. Pairs starting at 3 are also unaffected because 3 cannot reach the cycle. Marking takes at most `O(V³)` time and `O(V²)` space, so it does not change the algorithm's asymptotic bound.
+
 **Check yourself:** Which cell changes at `k=1`? Why is `inf+(-1)` dangerous? What is `4→4` in the isolated-vertex example?
 
 **Explanations:** Only `(0,2)` changes, from 5 to 2. The sentinel may become smaller than itself and be mistaken for a reachable path; machine arithmetic can also overflow. `4→4` remains 0 because no route reaches the negative cycle and returns. The output contract should distinguish unreachable, finite, and unbounded-below cases.
+
+## References
+
+- MIT OpenCourseWare, [6.006 Spring 2020, Lecture 17: Dynamic Programming, Part 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/665523227a175e9e9ce26ea8d3e5b51c_MIT6_006S20_lec17.pdf): Floyd–Warshall subproblem, intermediate-vertex recurrence, evaluation order, initialization, and `O(V³)` cost.
+- The `−∞` classification here follows from the definition of a negative cycle and reachability on both sides; it is not a finite value returned by Floyd–Warshall itself.

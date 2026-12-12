@@ -9,12 +9,14 @@ seriesOrder: 8
 tags: ["trie", "radix-tree", "prefix-search", "unicode"]
 description: "Prefix search, end-of-key markers, Unicode choices, deletion, and compressed single-child paths."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A directory contains an,and,ant. Typing an gives a shared prefix for all three. Hash tables handle full-key lookup but do not automatically group prefixes; a trie shares the keys' initial symbols as paths.
 
-For a length-L key, ordinary trie search/insertion/deletion crosses O(L) edges if child selection is constant-time; maps commonly give a corresponding expected bound. Key count does not directly determine path length, but memory and prefix-query output can still be large.
+For a key of L symbols, ordinary trie search/insertion/deletion crosses O(L) edges if child selection is constant-time; child maps give the corresponding expected bound. A radix tree skips unary paths but still compares at most L symbols along the lookup path, so compression does not make lookup O(1). Key count does not directly determine path length, but memory and prefix-query output can still be large.
+
+With k distinct keys and S total symbols, an ordinary trie may need O(S) nodes because each distinct prefix has a node. A radix tree merges nonbranching paths, so its branch and terminal nodes are typically O(k); edge labels may still store O(S) symbols when copied. Referencing slices of retained source keys can avoid duplicate label storage, at the cost of keeping those source keys alive. Maps, pointers, and separate allocations add memory that asymptotic node counts do not show.
 
 ## A node is a prefix, not necessarily a key
 
@@ -87,7 +89,9 @@ If deletion leaves a nonterminal node with one child, concatenate edge labels an
 
 ## Prefix queries must also return their results
 
-Follow the prefix to a node or an interior radix-edge point, then enumerate descendants. Cost exceeds O(prefix length) when many keys qualify. An empty prefix can request the entire dictionary; autocomplete limits need a defined ordering or ranking policy.
+Follow the prefix to a node or an interior radix-edge point. A prefix can end inside an edge and still match: if the trie contains only the key `testing` on an edge labeled `testing`, prefix `testi` matches its first five symbols, so the key belongs in the result. Exact-key lookup for `testi` must fail because the edge is unfinished and no terminal node was reached. Prefix `testx` fails at the mismatch inside the edge.
+
+Then enumerate the matching subtree. If traversal visits v nodes and returns r keys containing B symbols in total, the work includes O(v+B), plus the cost of selecting or ordering children. The query therefore costs more than O(L_prefix) when many keys qualify; an empty prefix can request the entire dictionary. Autocomplete limits need a defined ordering or ranking policy.
 
 Go map iteration is unspecified, so DFS through child maps does not produce stable lexicographic order automatically. Sort child symbols or use ordered storage and count that cost. Code-point order also differs from language-specific name collation.
 
@@ -96,3 +100,5 @@ Go map iteration is unspecified, so DFS through child maps does not produce stab
 **1.** Does te succeed in {to,tea,ten}? **2.** Which nodes disappear when deleting tea? **3.** Where does inserting test into testing put the terminal flag?
 
 **Answers:** Prefix lookup succeeds through t,e; exact-key lookup fails if e is not End. Deleting tea clears End and removes a, retaining e for n and t for other keys. Split the radix edge at test, mark the split terminal, and retain ing for testing. All three require distinguishing an existing path from a key ending there.
+
+Further reading: [University of Waterloo CS240E Module 6 — Compressed Tries](https://student.cs.uwaterloo.ca/~cs240e/w25/modules/module06.pdf) explains unary-path compression, exact and prefix search, and costs in terms of key length; the [Go specification — range clauses](https://go.dev/ref/spec#For_statements) defines UTF-8 rune iteration and invalid-byte behavior; the [Go Blog — Text normalization](https://go.dev/blog/normalization) explains why equivalent displayed text can have different encodings.

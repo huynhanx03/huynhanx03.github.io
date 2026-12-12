@@ -12,6 +12,7 @@ const links = [
   { href: localizedPath(locale, '/achievements'), label: copy.nav.achievements },
   { href: localizedPath(locale, '/problem-solving'), label: copy.nav.problemSolving },
   { href: localizedPath(locale, '/notes'), label: copy.nav.notes },
+  { href: localizedPath(locale, '/settings'), label: copy.nav.settings },
 ];
 const isCurrent = (href: string) => {
   const path = href.replace(/\/$/, '') || '/';
@@ -25,7 +26,7 @@ const isCurrent = (href: string) => {
       <span class="wordmark-name">Portfolio</span>
     </a>
     <div class="primary-nav">
-      {links.map((link) => <a class:list={{ active: isCurrent(link.href) }} href={link.href}>{link.label}</a>)}
+      {links.map((link) => <a class:list={{ active: isCurrent(link.href) }} href={link.href} data-settings-nav-link={link.href === localizedPath(locale, '/settings') ? '' : undefined}>{link.label}</a>)}
     </div>
     <div class="header-actions">
       <a class="language-switch" href={localeSwitchUrl ?? localizedPathForUrl(Astro.url, otherLocale(locale))} aria-label={copy.nav.switchTo}>{locale === 'vi' ? 'EN' : 'VI'}</a>
@@ -38,7 +39,7 @@ const isCurrent = (href: string) => {
     </div>
   </nav>
   <div class="mobile-nav" id="mobile-navigation" data-mobile-nav hidden>
-    {links.map((link) => <a class:list={{ active: isCurrent(link.href) }} href={link.href}>{link.label}</a>)}
+    {links.map((link) => <a class:list={{ active: isCurrent(link.href) }} href={link.href} data-settings-nav-link={link.href === localizedPath(locale, '/settings') ? '' : undefined}>{link.label}</a>)}
   </div>
 </header>
 <script is:inline>

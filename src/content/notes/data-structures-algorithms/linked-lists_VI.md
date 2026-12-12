@@ -8,8 +8,13 @@ series: "DSA cơ bản"
 seriesOrder: 6
 tags: ["linked-list", "pointer", "invariant", "go"]
 description: "Danh sách đơn, đôi và vòng; cách chèn, xóa, đảo danh sách và phân tích chi phí thật sự."
+sources:
+  - title: "Linked Lists — OpenDSA CS2"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/CS2/html/ListLinked.html"
+  - title: "Tortoise and Hare Algorithm — CP-Algorithms"
+    url: "https://cp-algorithms.com/others/tortoise_and_hare.html"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Bạn đã giữ một handle tới một công việc và muốn tháo nó khỏi giữa danh sách. Slice thường phải dịch phần đuôi; danh sách liên kết có thể chỉ sửa vài liên kết. Tuy nhiên, nếu mới biết “công việc thứ 100”, linked list phải đi qua các nút trước để đến đó. Lợi ích phụ thuộc việc **đã có vị trí** hay còn phải tìm.
@@ -25,8 +30,6 @@ type Node struct {
     Value int
     Next  *Node
 }
-
-
 
 func PushFront(head *Node, value int) *Node {
     return &Node{Value: value, Next: head}
@@ -45,7 +48,7 @@ func Reverse(head *Node) *Node {
 
 `PushFront` tạo node có Next trỏ vào head cũ rồi trả head mới. Caller phải giữ kết quả, chẳng hạn `head=PushFront(head,7)`. Chỉ tạo node mới trong hàm mà không thay head ở caller sẽ không làm caller bắt đầu từ node ấy. Trên danh sách rỗng, Next=nil vẫn đúng.
 
-Để xóa đầu, sau khi xác nhận head không nil, chuyển head sang head.Next. Để xóa node **sau** prev, cần prev và prev.Next không nil, rồi nối `prev.Next=prev.Next.Next`. Đây là O(1) vì đã biết node đứng trước. Nếu chỉ giữ node cần xóa trong danh sách đơn mà không có node trước, nói chung chưa có đủ liên kết để tháo nó theo cách thông thường.
+Để xóa đầu, sau khi xác nhận head không nil, hàm trả về `head.Next` làm head mới; caller phải lưu head mới đó. Để xóa node **sau** prev, cần prev và prev.Next không nil, rồi nối `prev.Next=prev.Next.Next`. Đây là O(1) vì đã biết node đứng trước. Nếu chỉ giữ node cần xóa trong danh sách đơn mà không có node trước, nói chung chưa có đủ liên kết để tháo nó theo cách thông thường.
 
 ```note-visualization
 {"id":"singly-linked-list","preset":"normal"}
@@ -63,7 +66,7 @@ Thời gian O(n), phụ O(1); rỗng trả nil, một node giữ nguyên. Alias 
 
 ## Danh sách đôi đổi thêm bộ nhớ lấy khả năng đi ngược
 
-Mỗi node có Prev và Next. Với node x ở giữa, x.Prev.Next cần chuyển sang x.Next và x.Next.Prev chuyển sang x.Prev; nếu ở đầu/cuối thì cập nhật head/tail thay liên kết không có. Đủ cả hai chiều mới giữ invariant `x.Next.Prev==x` ở các cặp kề còn trong danh sách.
+Mỗi node có Prev và Next. Với node x ở giữa, x.Prev.Next cần chuyển sang x.Next và x.Next.Prev chuyển sang x.Prev. Sau khi nối, mỗi cặp kề p→n phải thỏa cả `p.Next==n` lẫn `n.Prev==p`; quên một chiều khiến duyệt ngược hoặc thao tác tiếp theo đi sai. Nếu x ở đầu/cuối thì cập nhật head/tail thay liên kết không có.
 
 Xóa một node đã biết là O(1), nhưng node phải thật sự thuộc danh sách theo hợp đồng; không tùy tiện nối qua một handle cũ đã tháo. Mỗi node thêm pointer, mỗi thao tác nhiều trạng thái cần đồng bộ hơn. Sentinel là node giả dùng làm biên, không chứa dữ liệu người dùng; nó giúp đầu/cuối có hàng xóm ổn định nên bớt nhánh đặc biệt.
 

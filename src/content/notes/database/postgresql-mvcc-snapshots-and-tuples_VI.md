@@ -65,7 +65,7 @@ Isolation không thay thế invariant ở schema. Constraint unique, foreign key
 
 Nếu cập nhật không đổi column được index tham chiếu và page còn chỗ, PostgreSQL có thể thực hiện HOT (heap-only tuple) update: tuple mới ở cùng page, không cần thêm entry mới vào mọi index. Điều kiện này giúp giảm ghi index nhưng không phải lời hứa cho mọi update. Index thêm nhiều column có thể làm mất cơ hội HOT.
 
-Pruning dọn các phiên bản chết ngay trong page khi có thể, còn vacuum xử lý rộng hơn và cập nhật visibility/free-space metadata. Một transaction lâu hoặc replication slot giữ horizon cũ có thể khiến phiên bản cũ còn cần thiết, làm bảng phình lên. Cơ chế vacuum/freeze được giải thích riêng trong bài [Vacuum, freezing và bảo trì](./postgresql-vacuum-freezing-and-maintenance).
+Pruning dọn các phiên bản chết ngay trong page khi có thể, còn vacuum xử lý rộng hơn và cập nhật visibility/free-space metadata. Một transaction lâu hoặc replication slot giữ horizon cũ có thể khiến phiên bản cũ còn cần thiết, làm bảng phình lên. Cơ chế vacuum/freeze được giải thích riêng trong bài [Vacuum, freezing và bảo trì](../postgresql-vacuum-freezing-and-maintenance/).
 
 ## Virtual transaction, savepoint và lỗi
 

@@ -9,7 +9,7 @@ seriesOrder: 32
 tags: ["string", "suffix-array", "lcp", "kasai"]
 description: "Từ sắp hậu tố bằng rank đôi đến LCP tuyến tính và tìm mẫu bằng binary search."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Trong banana, hậu tố ana đứng trước anana vì nó kết thúc sau phần ana chung. Nếu sort các suffix bằng cách đọc từng ký tự mỗi lần, các tiền tố giống nhau bị so lại nhiều lần. Doubling thay các đoạn đã phân loại bằng rank, để mỗi phép so ở lượt tiếp chỉ cần so hai số.
@@ -67,9 +67,17 @@ Tại mỗi i có position[i]>0, lấy j=sa[position[i]−1], tiếp tục so t�
 
 Điều suy ra là một **cận dưới**, không phải mọi LCP liên tiếp theo vị trí gốc đều bằng h−1. Vẫn cần mở rộng sau khi dùng lại cận; bỏ vòng so thêm sẽ làm mất những tiền tố chung dài hơn.
 
+### LCP của hai suffix bất kỳ là một truy vấn RMQ
+
+Nếu suffix ở hạng x đứng trước suffix ở hạng y, với x<y, LCP của chúng bằng giá trị nhỏ nhất trong `lcp[x+1..y]`. Giữa hai đầu mút, mọi cặp suffix kề nhau phải giữ chung phần tiền tố của hai suffix đầu; ngược lại, phần tiền tố chung của hai đầu cũng được giữ qua mọi cặp kề trong khoảng. Với cách ghi nửa mở, truy vấn là minimum trên `[x+1,y+1)`.
+
+Với banana, suffix tại 3 (`ana`) có hạng 1, suffix tại 1 (`anana`) hạng 2; RMQ trên `lcp[2..2]` trả 3. Sparse table cho truy vấn O(1) sau O(n log n) tiền xử lý/bộ nhớ; segment tree dùng O(n) bộ nhớ và trả lời trong O(log n). Không cần dựng cả suffix tree chỉ để trả câu hỏi LCP này.
+
 ## Dùng SA và LCP để trả câu hỏi
 
 Max LCP là độ dài substring lặp dài nhất. Nếu một đoạn X xuất hiện ở hai suffix, tất cả suffix bắt đầu bằng X nằm trong cùng khoảng liên tiếp, nên có một cặp kề nhau LCP ít nhất |X|. Ngược lại, một LCP dài k chứng minh có hai lần xuất hiện của một đoạn dài k. Hai chiều này giải thích vì sao chỉ xét cặp kề đủ, thay vì mọi cặp O(n²).
+
+SA và LCP cũng đếm được số nội dung substring khác nhau. Suffix ở `sa[r]` có `n−sa[r]` tiền tố không rỗng. Trong số đó, `lcp[r]` tiền tố đã xuất hiện trước: mọi suffix cùng bắt đầu bằng một tiền tố nằm thành một khoảng liên tiếp theo thứ tự từ điển, nên suffix ngay trước r có phần chung dài nhất trong các suffix đứng trước nó. Vì vậy suffix này đóng góp `n−sa[r]−lcp[r]` nội dung mới. Cộng theo r, ta được `n(n+1)/2 − Σlcp[r]`. Với banana có 21 substring theo vị trí, tổng LCP là 6, nên có 15 nội dung khác nhau.
 
 Với banana, max 3 cho ana tại vị trí 3 và 1; hai lần có thể chồng lấn. Nếu yêu cầu không chồng, phải xét thêm khoảng cách vị trí. Đếm nội dung khác nhau cũng là truy vấn khác, không bằng max LCP.
 
@@ -80,9 +88,11 @@ Với banana, max 3 cho ana tại vị trí 3 và 1; hai lần có thể chồng
 1. Từ rank `[1,0,2,0,2,0]`, vì sao khóa của vị trí 5 dùng thành phần thứ hai −1?
 2. LCP của SA banana bằng gì và đoạn lặp dài nhất là gì?
 3. Bản dùng sort.Slice mỗi lượt có thật O(n log n) không?
+4. LCP của suffix bắt đầu ở vị trí 1 và 3 trong banana lấy từ khoảng LCP nào?
+5. banana có bao nhiêu nội dung substring khác nhau?
 
-**Đối chiếu:** (1) Không còn ký tự thứ hai; sentinel làm a đứng trước ana/anana. (2) `[0,1,3,0,0,2]`, cho ana dài 3. (3) Không: O(log n) lượt × O(n log n) sort = O(n log²n). Counting/radix trên rank mới cho cận O(n log n).
+**Đối chiếu:** (1) Không còn ký tự thứ hai; sentinel làm a đứng trước ana/anana. (2) `[0,1,3,0,0,2]`, cho ana dài 3. (3) Không: O(log n) lượt × O(n log n) sort = O(n log²n). Counting/radix trên rank mới cho cận O(n log n). (4) Hạng 1 và 2, nên truy vấn `min(lcp[2..2])=3`. (5) `6·7/2−(1+3+0+0+2)=15`.
 
 ## Tài liệu
 
-[Kasai và cộng sự — Linear-Time Longest-Common-Prefix Computation in Suffix Arrays](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) trình bày tính LCP tuyến tính. [VNOI — Suffix Array](https://wiki.vnoi.info/algo/string/suffix-array) có các cách dựng phục vụ luyện thuật toán.
+[CMU 15-451 — Suffix Arrays](https://www.cs.cmu.edu/~15451-f20/LectureNotes/suffix-arrays.pdf) giải thích doubling và chứng minh Kasai; [University of Helsinki, Lecture 9 — Suffix Array](https://www.cs.helsinki.fi/u/tpkarkka/teach/14-15/SPA/lecture09-2x4.pdf) trình bày tìm mẫu, số substring khác nhau và RMQ trên LCP. [Kasai và cộng sự — Linear-Time Longest-Common-Prefix Computation in Suffix Arrays](https://doi.org/10.1007/3-540-48194-x_17) là bài báo gốc về LCP tuyến tính. [VNOI — Suffix Array](https://wiki.vnoi.info/algo/string/suffix-array) có các cách dựng phục vụ luyện thuật toán.

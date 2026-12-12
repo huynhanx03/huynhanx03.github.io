@@ -2,7 +2,7 @@
 title: "Buffer Pools, Page Replacement, and ARIES Recovery"
 category: "Database"
 description: "From page caching and eviction to WAL semantics and ARIES analysis, redo, and undo phases."
-updated: 2026-10-18
+updated: 2026-10-27
 translationKey: "database/buffer-management-and-aries-recovery"
 ---
 
@@ -18,7 +18,7 @@ A database can use its own buffer pool instead of letting the kernel page cache 
 
 Imagine the same data block in both the database buffer pool and the kernel page cache. Keeping two cached copies can avoid some physical reads, but it spends RAM on the same data and makes it harder for the engine to predict which copy will be evicted. `O_DIRECT` on some operating systems reduces or bypasses kernel caching of file contents to avoid double buffering; alignment requirements and support depend on the operating system, filesystem, device, and database engine.
 
-`O_DIRECT` does not mean data is durable on the device. Durability still needs an appropriate flush path such as `fsync`/`fdatasync`, and the device must report writes correctly. Do not choose direct I/O only to improve a hit ratio or because of a generic benchmark. For example, MySQL 8.4 documents `innodb_flush_method` as platform-dependent and recommends measuring on production-like hardware and workloads; PostgreSQL relies on both `shared_buffers` and the operating-system cache. This is an engine- and workload-specific decision, not a universal rule.
+`O_DIRECT` does not mean data is durable on the device. Durability still needs an appropriate flush path such as `fsync`/`fdatasync`, and the device must report writes correctly. Do not choose direct I/O only to improve a hit ratio or because of a generic benchmark. MySQL 8.4 documents `innodb_flush_method` as platform- and workload-dependent. For example, `O_DIRECT` still uses `fsync` for data and log files, while `O_DIRECT_NO_FSYNC` skips `fsync` after each write; these direct-I/O modes do not have the same durability behavior. PostgreSQL, meanwhile, relies on both `shared_buffers` and the operating-system cache. This is an engine- and workload-specific decision, not a universal rule.
 
 The kernel can also receive sequential/random access advice through `posix_fadvise`, but advice does not force it to retain or discard a page. Memory mapping (`mmap`) lets a program access a file through memory addresses, while pages remain managed by the kernel page cache; a database gives up some direct control over caching/writeback in exchange for a different access path. When reading documentation or a benchmark, ask which I/O path is in use, which cache is counted, and whether the measurement uses a cold or warm cache.
 
@@ -32,7 +32,9 @@ Replacement policy affects disk reads, but “more cache always means fewer evic
 
 CLOCK-sweep keeps pages and access bits in a circle. The clock hand skips a page that is currently referenced; for an unreferenced page, it clears a bit set to 1 to give the page another chance, while a bit already at 0 makes the page a victim candidate. This scan is cheaper than exact LRU; a circular buffer and compare-and-swap can keep updates compact, though behavior depends on the variant. Two-queue policies such as 2Q distinguish first touches from reused pages; LRU-K uses the last K references to estimate how hot a page is.
 
-LFU considers frequency rather than recency. TinyLFU uses a compact histogram to estimate frequency without retaining the complete access history. In the book's model, a new page enters an admission queue, a page without proven reuse stays in probation, and a page accessed again may move to protected. When a new page is considered for retention, its frequency is compared with the victim; it is kept only when it has stronger reuse evidence. If protected is full, a page may move back to probation. This makes a one-pass scan less likely to displace hot pages, but a bounded histogram and changing workloads can still lead to poor predictions.
+LFU chooses a victim by access count; when the workload changes, an item that used to be hot can keep its advantage for too long. TinyLFU addresses part of this problem at the **admission** step: a small frequency sketch with aging estimates how often an item was used recently. When a new item would displace a victim, the admission policy compares their estimates and decides whether to admit it. The compact counters save memory but introduce error and do not retain a complete history.
+
+Admission, probation, and protected regions are cache-organization choices that can be combined with a frequency estimator; they are not three queues required by the definition of TinyLFU. For example, W-TinyLFU combines a small LRU window for new items with a main cache using Segmented LRU; TinyLFU decides which candidate is admitted to the main cache. This gives an item a chance during a burst of recent accesses while making a one-pass scan less likely to displace the working set. See the [original TinyLFU paper](https://arxiv.org/abs/1512.00727) to distinguish admission from replacement.
 
 A large sequential scan can evict the working set (scan pollution). Buffer pools may use scan-resistant regions, pinning, or engine-specific methods; applications can also chunk queries or bound scans. Cache policy must match workload, not just maximize aggregate hit ratio.
 
@@ -48,15 +50,38 @@ For example, a transaction writes page A then B, but its commit record was not f
 
 ### Trace `recLSN`, `pageLSN`, and CLRs
 
-The three phases give the broad order. To see how recovery decides what to do with each record, follow a small log: at LSN 10, T1 changes page P from 4 to 5; at LSN 20, T2 changes page Q; at LSN 30, T1 commits; at LSN 40, T2 changes P from 5 to 8; then the machine stops before T2 commits. At the crash, P may already be on disk at LSN 10, while Q may not have been written.
+Assume the disk initially contains P=4 and Q=6, both with `pageLSN=0`. The notation `5@10` means a page contains value 5 with `pageLSN=10`. We deliberately flush P and dirty it again to see why a DPT restored from a checkpoint can contain an old `recLSN`.
 
-**Analysis** reads from the checkpoint and rebuilds the transaction table (T1 committed, T2 still active) and dirty page table. If P was first dirtied at LSN 10, then `recLSN(P)=10`; if Q was first dirtied at LSN 20, then `recLSN(Q)=20`. A page's `recLSN` is the earliest point at which it may be missing an update, not its most recent LSN. Redo therefore starts at `min(recLSN)=10`, rather than scanning older log records that no page needs.
+| Moment | Log record or action | P in buffer → on disk | Q in buffer → on disk |
+| --- | --- | --- | --- |
+| Initial state | — | not loaded → `4@0` | not loaded → `6@0` |
+| LSN 10 | T1 changes P: 4→5 | `5@10`, dirty → `4@0` | — → `6@0` |
+| Checkpoint | Snapshot stores DPT `{P:10}`; T1 remains active | `5@10`, dirty → `4@0` | — → `6@0` |
+| LSN 20 | T2 changes Q: 6→7 | `5@10` → `4@0` | `7@20`, dirty → `6@0` |
+| LSN 30 | T1 commits; assume WAL is durable through 30 | `5@10` → `4@0` | `7@20` → `6@0` |
+| Flush P | WAL through 10 is durable before the data page | `5@10`, clean → `5@10` | `7@20` → `6@0` |
+| LSN 40 | T2 changes P: 5→8; assume the log is durable through 40 | `8@40`, dirty → `5@10` | `7@20`, dirty → `6@0` |
+| Crash | T2 has not committed; RAM frames are lost | lost → `5@10` | lost → `6@0` |
 
-**Redo repeats history**, so it considers T2's update even though T2 did not commit. For each update or CLR, the record must first belong to a page still in the dirty page table and be at or after that page's `recLSN`. Recovery then reads the page: if the `pageLSN` on disk is equal to or greater than the record's LSN, the change is already present and is skipped; if it is smaller, recovery reapplies the change and sets `pageLSN` to the record's LSN. In this example, P is at LSN 10, so record 40 is redone and its value becomes 8. This does not mistakenly commit T2: redo reconstructs the exact state at the instant of the crash before removing incomplete transactions.
+When P is flushed, the live buffer manager removes it from the in-memory DPT. When P becomes dirty again at LSN 40, its **current** `recLSN` is 40. But the checkpoint already saved `{P:10}`. A page flush does not necessarily create a log record saying “P is clean,” so Analysis starts with the checkpoint DPT, sees P already present when it reads LSN 40, and retains `recLSN=10`. This old marker is safe but conservative: recovery may inspect extra log, but it will not skip a required change.
 
-**Undo** handles only losers such as T2. It follows T2's `prevLSN` chain backward, undoing the update to P and then the update to Q. Each undo creates a **compensation log record (CLR)** that can be redone but is never itself undone; it stores `undoNextLSN`, the earlier record that the next undo step should process. If the system crashes after writing the CLR for LSN 40 but before undoing LSN 20, recovery redoes the CLR to keep P at value 5, then resumes undo at `undoNextLSN=20`. The next recovery does not undo P a second time.
+**Analysis** scans forward from a valid checkpoint. T1 leaves the transaction table at commit LSN 30; T2 remains active because it has no commit/end record. Q is added to the DPT with `recLSN=20`. After LSN 40, the DPT is `P:10, Q:20`, so redo starts at `min(recLSN)=10`.
 
-`recLSN` narrows the scan; `pageLSN` prevents applying a change twice to one page; a CLR records undo progress. They answer different questions and cannot replace one another. This walkthrough expands the ARIES model in chapter 5; the complete algorithm also specifies transaction and dirty-page tables, log chains, fuzzy checkpoints, partial rollback, and WAL rules. See the [original ARIES paper](https://www.cs.cmu.edu/~15849g/readings/mohan92.pdf).
+**Redo** repeats history, including T2's update. At LSN 10, P on disk already has `pageLSN=10`, so recovery skips it; ARIES can advance `DPT[P].recLSN` to `pageLSN+1=11`. At LSN 20, Q has `pageLSN=0`, so recovery redoes it as `Q=7@20`. LSN 30 is a commit, not a page update. At LSN 40, P still has `pageLSN=10`, so recovery redoes it as `P=8@40`. Redo restores physical state at the crash; it does not commit T2. The transaction table still marks T2 as a loser.
+
+**Undo** follows T2's `prevLSN` chain backward: 40, then 20. Each undo creates a CLR (*compensation log record*) recording the compensating action and `undoNextLSN`. A CLR can be redone but is never itself undone. The page gets the CLR's LSN; WAL protects the CLR before the page can be flushed.
+
+| New log record | Undo action | Page afterward | `undoNextLSN` |
+| --- | --- | --- | --- |
+| CLR LSN 50 | Undo LSN 40: P 8→5 | `P=5@50` | 20 |
+| CLR LSN 60 | Undo LSN 20: Q 7→6 | `Q=6@60` | 0 — no update remains to undo |
+| END LSN 70 | Finish T2 | T1's committed result remains | — |
+
+If a crash occurs after CLR 50 is durable but before LSN 20 is undone, the next recovery redoes CLR 50 so P remains 5, then resumes from `undoNextLSN=20`. It undoes Q without undoing P again. The final result is P=5, Q=6: T1 committed, while T2's changes were removed.
+
+`recLSN` selects the log range worth inspecting; `pageLSN` says whether a particular page already has a record; `undoNextLSN` records rollback progress. ARIES also specifies transaction tables, fuzzy checkpoints, partial rollback, WAL, and log chains; see the [original ARIES paper](https://www.cs.cmu.edu/~15849g/readings/mohan92.pdf).
+
+Here we assume LSN 40 is durable before the crash even though T2 has not committed. If that log record were not durable, recovery could not replay it; the assumption shows why an uncommitted transaction may still leave a log record that must be redone before undo.
 
 During Redo, each log record is checked in order; these conditions avoid unnecessary reads or reapplication:
 
@@ -71,13 +96,17 @@ This is the page-level decision order; recovery also considers record type, log 
 
 Three events are easy to confuse: **a log record was created**, **the log was durably flushed**, and **the data page was flushed**. WAL requires the relevant log to be durable before a dirty page is written; commit policy determines when an ACK is sent. `pageLSN` and checksums help identify replay/torn-page issues but cannot compensate for storage that claims a flush completed before it is durable.
 
-Checkpoints reduce how much log must be scanned, but they are not full database snapshots or a point where old WAL can always be discarded. Log truncation depends on checkpoints, backups/replication, and consumers that still need the log.
+### Checkpoints, WAL, and the recovery boundary
 
-In an ARIES-style fuzzy checkpoint, the system writes `begin_checkpoint`, lets transactions continue, and then writes `end_checkpoint` containing the transaction table and dirty-page table. The log header points to the checkpoint only after the required work is complete under the protocol. Since pages can flush asynchronously, recovery still uses each dirty page’s `recLSN` to determine where redo starts; the checkpoint does not claim every earlier page is clean. Fuzzy checkpoints avoid stopping writes to flush everything, in exchange for recovery processing the checkpoint tables and relevant log tail.
+A fuzzy checkpoint writes `begin_checkpoint` and then `end_checkpoint` containing the transaction table and dirty-page table (DPT), while transactions and page writes continue. Recovery uses only a checkpoint durably published in WAL control metadata; if a crash interrupts a new checkpoint, it falls back to the preceding complete one. A checkpoint narrows the log scan; it is not a full database snapshot.
 
-## Log semantics
+A distinction matters when reading the book. *Database Internals*, printed page 160, describes an operating pattern where the checkpoint waits for listed pages to flush before updating `last_checkpoint`. The original ARIES paper explicitly says the algorithm does not require dirty pages to be forced as part of a checkpoint; a background writer may write them continuously. Thus, “a checkpoint must flush the entire DPT” is a policy of one implementation, not an ARIES invariant. Whether or not a checkpoint proactively flushes additional pages, the DPT and `recLSN` give recovery a safe redo start.
 
-A WAL is append-only; each record receives a monotonically increasing **LSN**. Records are batched in a log buffer and flushed sequentially. A transaction is acknowledged as committed only after the log is durable through its commit LSN. This differs from writing the data page: a transaction may commit while its page is still dirty in cache. A checkpoint narrows the log needed at startup, but records can be trimmed only when required pages are synchronized and no backup, replica, or consumer still needs that segment. A fuzzy checkpoint records its start and end together with a transaction table and dirty-page table; transactions keep running while it proceeds.
+A WAL segment cannot be recycled just because a checkpoint exists. The system must retain log from the earliest point still needed by a dirty page or a running transaction’s undo chain, along with anything still needed by archives, backups, or replicas. Scanning less log speeds startup; retaining it longer consumes more disk.
+
+## WAL, commit, and durability
+
+A WAL is append-only; each record receives a monotonically increasing **LSN**. Records are batched in a log buffer and written in order. In ARIES’s durable-commit model, a transaction is acknowledged only after the log is durable through its commit LSN. This is an engine durability setting: PostgreSQL’s `synchronous_commit=off` can acknowledge before the local flush, while MySQL 8.4’s `innodb_flush_log_at_trx_commit` values change when logs are flushed. Under asynchronous settings, some acknowledged transactions can be lost after a crash even though recovery keeps the database consistent. This differs from **no-force**: no-force says data pages need not be flushed at commit; it does not mean WAL is left unflushed. A checkpoint narrows the log needed at startup, but records can be trimmed only when required pages are synchronized and no backup, replica, or consumer still needs that segment. A fuzzy checkpoint records its start and end together with a transaction table and dirty-page table; transactions keep running while it proceeds.
 
 A **physical log** stores a before/after image or byte changes to a page; redo is direct, but tied to the layout. A **logical log** stores an operation such as “insert record X for key Y”; it expresses operation-level undo but must define which state it applies to and preserve ordering/idempotence. An engine may combine logical undo with physical redo. Shadow paging is another option: write new pages with copy-on-write, then publish them by switching a pointer from the old version to the new one.
 
@@ -93,7 +122,7 @@ Keep three events distinct: the kernel accepted a write, writeback failure becam
 
 Recovery must handle torn pages, checksums, partial writes, doublewrite/copy-on-write, and disk-flush behavior specific to the engine. This is why WAL, checkpoints, and buffer eviction form one protocol: a dirty page cannot be forgotten while the log needed to reconstruct or undo it is gone.
 
-*Database Internals*, chapter 5, uses ARIES as a recovery framework and analyzes cache replacement. Compare engine semantics in [InnoDB redo log](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html), [MySQL 8.4 `innodb_flush_method`](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_method), [PostgreSQL 14 resource consumption](https://www.postgresql.org/docs/14/runtime-config-resource.html), [Linux page cache](https://docs.kernel.org/6.10/mm/page_cache.html), [PostgreSQL WAL](https://www.postgresql.org/docs/current/wal-intro.html), and [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html).
+*Database Internals*, chapter 5, uses ARIES as a recovery framework and analyzes cache replacement. Compare engine I/O and buffer behavior in [InnoDB redo log](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html), [MySQL 8.4 `innodb_flush_method`](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_method), [PostgreSQL 14 resource consumption](https://www.postgresql.org/docs/14/runtime-config-resource.html), and [Linux page cache](https://docs.kernel.org/6.10/mm/page_cache.html). Compare commit and atomicity details in [PostgreSQL 18 WAL introduction](https://www.postgresql.org/docs/18/wal-intro.html), [PostgreSQL 18 WAL settings](https://www.postgresql.org/docs/18/runtime-config-wal.html), [MySQL 8.4 flush at commit](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit), and [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html).
 
 ## Check your understanding
 
@@ -102,3 +131,7 @@ Recovery must handle torn pages, checksums, partial writes, doublewrite/copy-on-
 **Why does steal need undo?** A page with uncommitted changes may already have reached disk.
 
 **Is CLOCK exact LRU?** No; it is a lower-overhead approximation.
+
+**The checkpoint stores `recLSN(P)=10`, but P was flushed and dirtied again at LSN 40. Why will redo not miss update 40?** The checkpoint DPT keeps the older marker conservatively; disk P has `pageLSN=10`, so redo skips LSN 10 and still reapplies LSN 40.
+
+**If the machine crashes after CLR LSN 50 but before undoing Q, how does recovery know where to resume?** It redoes CLR 50, reads `undoNextLSN=20`, and continues undo at LSN 20 without undoing P again.

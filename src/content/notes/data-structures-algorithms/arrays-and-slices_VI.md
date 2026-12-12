@@ -8,8 +8,15 @@ series: "DSA cơ bản"
 seriesOrder: 4
 tags: ["array", "slice", "two-pointers", "prefix-sum", "go"]
 description: "Hiểu truy cập liên tục, len/cap, chia sẻ backing array và hai kỹ thuật đầu tiên trên dãy: hai con trỏ, tổng tiền tố."
+sources:
+  - title: "The Go Programming Language Specification — arrays, slices, strings, and built-in functions"
+    url: "https://go.dev/ref/spec"
+  - title: "Go Slices: usage and internals — The Go Blog"
+    url: "https://go.dev/blog/slices-intro"
+  - title: "Competitive Programmer’s Handbook — two pointers and static range queries, §§8.1, 9.1"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một dãy điểm cần đọc phần tử thứ 100, thêm điểm cuối và đôi lúc lấy một đoạn để xử lý. Cả ba thao tác đều dùng được với slice, nhưng chi phí và quan hệ chia sẻ bộ nhớ khác nhau. Đọc index không cần đi qua 100 phần tử trước; lấy đoạn không tự sao chép; thêm cuối đôi khi phải chuyển dữ liệu sang array khác.
@@ -25,8 +32,6 @@ Trong Go, `[4]int` có độ dài thuộc về kiểu; `[5]int` là kiểu khác
 ```go
 base := []int{10, 20, 30, 40}
 part := base[1:3] // [20, 30]
-
-
 
 part[0] = 99
 // base lúc này là [10, 99, 30, 40]

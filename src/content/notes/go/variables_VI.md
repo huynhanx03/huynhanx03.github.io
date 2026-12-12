@@ -3,7 +3,7 @@ title: "Biến, hằng số và kiểu: theo dõi giá trị qua từng phép g�
 category: "Go"
 tags: ["golang", "basics", "variables", "types"]
 description: "Phân biệt khai báo, gán và shadowing; hiểu zero value, chuyển kiểu và hằng số để biểu đạt đúng ý nghĩa dữ liệu."
-updated: 2026-10-15
+updated: 2026-11-28
 translationKey: "go/variables"
 ---
 
@@ -29,7 +29,7 @@ Hai dòng `var` ở ngoài hàm tạo biến package. `var count int` chỉ rõ 
 
 Bên trong `example`, `count := 10` tạo biến cục bộ mới. Tên `count` của package vẫn tồn tại, nhưng trong vùng này tên cục bộ che tên ngoài. Dòng `count = 12` cập nhật chính biến cục bộ ấy.
 
-`:=` là **khai báo ngắn**, chỉ dùng trong hàm. Nó yêu cầu ít nhất một tên khác `_` mới trong cùng block. Vì `ready` mới, `count, ready := 15, true` hợp lệ: `count` có sẵn trong cùng block được gán lại, `ready` được khai báo. Nếu viết tiếp `count := 16` ở cùng block thì không còn tên mới và compiler báo lỗi. Với tên được dùng lại, kiểu của biến vẫn phải phù hợp với phép khai báo lại này.
+`:=` là **khai báo ngắn**, chỉ dùng trong hàm. Nó yêu cầu ít nhất một tên khác `_` mới trong cùng block. Vì `ready` mới, `count, ready := 15, true` hợp lệ: `count` có sẵn trong cùng block được gán lại, `ready` được khai báo. Nếu viết tiếp `count := 16` ở cùng block thì không còn tên mới và compiler báo lỗi. Biến được khai báo lại phải giữ đúng kiểu đã có.
 
 ## Block quyết định tên đang chỉ vào biến nào
 
@@ -50,6 +50,74 @@ fmt.Println(count) // 30
 ```
 
 Ở block đầu, dấu `:=` tạo biến khác. Khi block kết thúc, tên đó ra khỏi phạm vi nên lệnh in tiếp theo lại đọc biến ngoài. Ở block sau, dấu `=` không khai báo biến; Go tìm tên đang nhìn thấy và cập nhật biến ngoài. Khi đọc code có nhiều tầng, hãy tìm khai báo gần nhất đang có hiệu lực trước khi kết luận biến nào thay đổi.
+
+Một lỗi shadowing khó nhận ra hơn có thể xuất hiện khi ta chọn client theo cấu hình. Đây là chương trình hoàn chỉnh; hai hàm tạo client giả lập thao tác khởi tạo có thể trả lỗi:
+
+```go
+package main
+
+import "fmt"
+
+type Client struct {
+    Name string
+}
+
+func newClient(name string) (*Client, error) {
+    return &Client{Name: name}, nil
+}
+
+func chooseClient(tracing bool) (*Client, error) {
+    var client *Client
+
+    if tracing {
+        client, err := newClient("traced")
+        if err != nil {
+            return nil, err
+        }
+        fmt.Println("created", client.Name)
+    } else {
+        client, err := newClient("default")
+        if err != nil {
+            return nil, err
+        }
+        fmt.Println("created", client.Name)
+    }
+
+    return client, nil
+}
+
+func main() {
+    client, err := chooseClient(true)
+    fmt.Printf("client=%v error=%v\n", client, err)
+}
+```
+
+Kết quả suy ra từ code là:
+
+```text
+created traced
+client=<nil> error=<nil>
+```
+
+Hãy theo dõi hai binding cùng mang tên `client`. Biến ở đầu hàm nằm trong block của `chooseClient`. Thân mỗi nhánh `if` là block con; vì vậy `client, err := ...` khai báo hai biến cục bộ mới trong nhánh. `fmt.Println` đọc biến cục bộ nên chương trình biên dịch và in `created traced`. Khi nhánh kết thúc, hai biến đó ra khỏi phạm vi. Lệnh `return` sau nhánh đọc lại biến `client` ban đầu, vẫn là zero value `nil`. Lỗi không nằm ở hàm tạo client; nó nằm ở việc gán vào binding khác.
+
+Để cập nhật biến ngoài, khai báo `err` ở cùng block với `client` rồi dùng phép gán `=` trong mỗi nhánh:
+
+```go
+var client *Client
+var err error
+if tracing {
+    client, err = newClient("traced")
+} else {
+    client, err = newClient("default")
+}
+if err != nil {
+    return nil, err
+}
+return client, nil
+```
+
+Giờ `client` và `err` được khai báo trước khi vào nhánh, nên `=` cập nhật chính hai biến ấy. Lỗi được kiểm tra sau khi chọn nhánh và client trả về là client vừa tạo. Một cách khác là dùng tên tạm trong nhánh rồi gán giá trị tạm vào `client` ngoài. Đừng chỉ đổi `:=` thành `=` mà quên khai báo `err`: nếu tên đó chưa tồn tại ở block đang dùng, compiler sẽ báo lỗi.
 
 Tên có sẵn như `int` và `len` thuộc phạm vi universe. Khai báo ngoài hàm thường thuộc phạm vi package; import thuộc phạm vi file; tham số và biến cục bộ có phạm vi trong hàm hoặc block tương ứng. Những phạm vi này giải thích tại sao hai file cùng package dùng chung biến package nhưng mỗi file vẫn cần import riêng.
 
@@ -115,7 +183,23 @@ fmt.Println(z) // 15.5
 
 `x` có kiểu `int`, `y` có kiểu `float64`. Go không tự đổi một biến số nguyên sang số thực để cộng hai biến này, nên ta viết conversion `float64(x)`. Conversion tạo giá trị dùng trong biểu thức, không thay kiểu đã khai báo của `x`.
 
-Chuyển kiểu không bảo đảm giữ nguyên số: chuyển số thực sang số nguyên bỏ phần lẻ theo hướng về 0; chuyển số nguyên sang kiểu hẹp hơn có thể mất bit. Hằng số ngoài miền biểu diễn có thể bị từ chối lúc biên dịch, còn conversion của giá trị biến có quy tắc khác. Với số thực ngoài miền biểu diễn của kiểu số nguyên đích, không dựa vào một kết quả chuyển đổi tùy tiện. Không dùng `float64` cho tiền khi hợp đồng yêu cầu số học thập phân chính xác; số nguyên theo đơn vị nhỏ nhất hoặc một cách biểu diễn thập phân phù hợp cần được chọn theo miền giá trị.
+Chuyển kiểu không bảo đảm giữ nguyên số. Khi đổi giữa các kiểu số nguyên, Go mở rộng giá trị theo kiểu có dấu hay không dấu rồi cắt về độ rộng đích; phép chuyển luôn tạo ra giá trị nhưng không trả cờ báo tràn. Chuyển số thực sang số nguyên bỏ phần lẻ theo hướng về 0. Với số thực ngoài miền biểu diễn của kiểu đích, conversion vẫn thành công nhưng kết quả phụ thuộc implementation; đừng dựa vào nó. Không dùng `float64` cho tiền khi hợp đồng yêu cầu số học thập phân chính xác; số nguyên theo đơn vị nhỏ nhất hoặc một cách biểu diễn thập phân phù hợp cần được chọn theo miền giá trị.
+
+Hằng số và biến cũng xử lý tràn ở hai thời điểm khác nhau. Hằng số số học được tính như giá trị chính xác cho đến khi gắn với một kiểu cụ thể. Nếu kiểu đích không thể biểu diễn giá trị đó, compiler báo lỗi:
+
+```go
+const tooLarge int8 = 128 // compile error: 128 không vừa kiểu int8
+```
+
+Phép toán trên biến số nguyên hữu hạn có thể tràn khi chạy mà không panic:
+
+```go
+var count int8 = 127
+count++
+fmt.Println(count) // -128
+```
+
+Ở đây `count` có kiểu `int8`, nên `127 + 1` cho kết quả `-128`. Tràn số nguyên có dấu không làm chương trình panic: kết quả được xác định theo biểu diễn số có dấu, phép toán và các toán hạng. Phép cộng số nguyên không dấu được tính modulo `2^n`, với `n` là độ rộng của kiểu. Go cũng không cho compiler giả định rằng phép tràn có dấu không xảy ra. Dù vậy, nếu wrap-around làm sai ý nghĩa nghiệp vụ, hãy kiểm tra miền giá trị trước phép toán. [Bài tràn số nguyên và số thực](/vi/notes/go/numbers-overflow-and-floating-point/) sẽ phân tích cách phát hiện overflow và các tradeoff sâu hơn.
 
 String là dãy byte bất biến. `len(s)` đếm byte; một ký tự Unicode có thể chiếm nhiều byte, và một ký tự người dùng nhìn thấy có thể gồm nhiều rune. Bài [điều khiển luồng](/vi/notes/go/flow/) sẽ dùng `range` để làm rõ cách đọc string.
 
@@ -131,7 +215,7 @@ const MaxRetries int = 3
 
 `rate` là hằng số không có kiểu (*untyped constant*). Khi gán vào `a` hoặc `b`, ngữ cảnh chọn kiểu số tương ứng nếu hằng số biểu diễn được theo quy tắc của kiểu đích. Điều này khác với một biến `float64`, vốn không thể gán thẳng vào biến `float32` mà thiếu conversion. Không phải hằng số nào cũng dùng được với mọi kiểu: chẳng hạn `1.25` không biểu diễn một số nguyên.
 
-Các biểu thức hằng số được đánh giá khi biên dịch với độ chính xác cao; chúng không phải object có thể sửa lúc chạy. `MaxRetries` được khai báo có kiểu `int`, nên mất sự linh hoạt về kiểu của một hằng số không có kiểu. Khi dùng khai báo ngắn như `value := rate`, Go chọn kiểu mặc định cho hằng số này là `float64`.
+Các biểu thức hằng số được tính khi biên dịch bằng giá trị chính xác; chúng không phải object có thể sửa lúc chạy. `MaxRetries` được khai báo có kiểu `int`, nên mất sự linh hoạt về kiểu của một hằng số không có kiểu. Khi dùng khai báo ngắn như `value := rate`, Go chọn kiểu mặc định cho hằng số này là `float64`.
 
 ## Tạo kiểu có ý nghĩa và đặt tên các trạng thái
 
@@ -165,7 +249,7 @@ Cách viết này chưa tạo enum đóng: `Status(99)` vẫn hợp lệ về ki
 
 ## Tự kiểm tra bằng các thay đổi nhỏ
 
-**1.** Trong ví dụ shadowing, đổi `count := 20` thành `count = 20`. Lệnh in ngay sau block đầu sẽ đọc gì?
+**1.** Trong ví dụ chọn client, vì sao client được in bên trong nhánh lại khác client được trả về sau nhánh? Đổi `:=` thành `=` cần khai báo biến nào trước?
 
 **2.** `a, err := ...` có luôn hợp lệ nếu `a` đã tồn tại không? Hãy xét trường hợp cả `a` và `err` đã được khai báo trong cùng block.
 
@@ -173,12 +257,13 @@ Cách viết này chưa tạo enum đóng: `Status(99)` vẫn hợp lệ về ki
 
 **Giải thích:**
 
-1. Nó đọc 20 vì phép gán cập nhật biến ngoài, không tạo biến mới.
+1. `client, err := ...` tạo hai biến mới bên trong nhánh vì các biến bên ngoài được khai báo ở block khác. Khi tới dấu `}`, hai tên mới ra khỏi phạm vi nên hàm trả về `client` bên ngoài, vẫn là `nil`. Hãy khai báo `err` cạnh `client` bên ngoài rồi dùng `=` để cập nhật cả hai. Lệnh `return` sau đó đọc đúng client đã chọn.
 2. Không luôn hợp lệ. Cần ít nhất một tên mới khác `_` trong cùng block và phải thỏa quy tắc kiểu. Nếu cả hai đã có ở block đó, dùng `=` để gán lại. Nếu tên chỉ có ở block ngoài, `:=` có thể tạo biến mới và che tên ngoài.
 3. Hai giá trị lần lượt biểu đạt “đã chọn 0” và “chưa cung cấp”. Làm mất `Set` khiến lần đọc sau áp dụng mặc định 3, thay đổi ý nghĩa cấu hình.
 
 ## Tài liệu đối chiếu
 
-- [Go specification: declarations and scope](https://go.dev/ref/spec#Declarations_and_scope), [short declarations](https://go.dev/ref/spec#Short_variable_declarations) — phạm vi và khai báo lại.
+- Teiva Harsanyi, *100 Go Mistakes and How to Avoid Them*, chương 2, mục #1 “Unintended variable shadowing”; chương 3, mục #18 “Neglecting integer overflows”.
+- [Go specification (Go 1.27): declarations and scope](https://go.dev/ref/spec#Declarations_and_scope), [short declarations](https://go.dev/ref/spec#Short_variable_declarations) — phạm vi và khai báo lại; đối chiếu ngày 28/11/2026.
 - [Constants](https://go.dev/ref/spec#Constants), [conversions](https://go.dev/ref/spec#Conversions), [zero value](https://go.dev/ref/spec#The_zero_value) — quy tắc giá trị và kiểu.
 - [Effective Go](https://go.dev/doc/effective_go) — đặt tên và dùng khai báo trong code Go.

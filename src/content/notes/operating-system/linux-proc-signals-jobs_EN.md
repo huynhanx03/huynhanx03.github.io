@@ -34,3 +34,7 @@ Ctrl-Z sends SIGTSTP to the foreground job; `bg` resumes it in the background, a
 ## Further reading
 
 A service manager such as systemd tracks process groups and cgroups and can restart services according to policy.
+
+## Sources
+
+- *Operating Systems: Three Easy Pieces*, Chapter 5 §5.5 (supplied PDF p. 65), introduces `kill`, signals, `ps`, and `top`; shell job-control behavior is checked against current system documentation separately.

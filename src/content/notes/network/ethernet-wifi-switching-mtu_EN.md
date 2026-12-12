@@ -3,7 +3,12 @@ title: "Ethernet, Wi-Fi, switching, and MTU"
 category: "Network"
 tags: ["network", "ethernet", "wifi", "switch", "mtu"]
 description: "Understand LAN frames, switch MAC learning, and how frame size relates to MTU."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "Linux kernel: Diagnosing twisted-pair Ethernet links"
+    url: "https://docs.kernel.org/networking/diagnostic/twisted_pair_layer1_diagnostics.html"
+  - title: "ethtool(8)"
+    url: "https://man7.org/linux/man-pages/man8/ethtool.8.html"
 translationKey: "network/ethernet-wifi-switching-mtu"
 ---
 
@@ -20,6 +25,12 @@ Ethernet operates within a LAN/VLAN. Broadcast frames are delivered within a bro
 A switch observes the source MAC on each port and records it in a forwarding table. If the destination MAC is known, it sends the frame to the corresponding port. If unknown, it floods within the VLAN except through the incoming port, according to switching rules. Entries expire or update when a host moves.
 
 A switch does not “route by MAC across the Internet.” VLANs divide layer-2 domains; communication between VLANs requires a router or layer-3 switch.
+
+## Autonegotiation selects the link mode
+
+The two PHYs exchange the link modes they support and advertise, then select a suitable common mode. On ordinary Ethernet devices, leaving autonegotiation enabled at both ends lets them agree on speed and duplex. If one end is forced while the other end auto-detects, the link may still come up even though the ends do not use the same mode; a link light alone does not prove that the settings match.
+
+When diagnosing a link, compare both ends: supported and advertised modes, link-partner modes, speed, duplex, and autonegotiation. On Linux, `ethtool eth0` displays these fields when the driver supports them; managed switches have corresponding commands. Change settings only after checking both PHYs' capabilities and the device guidance.
 
 ## Wi-Fi shares a medium
 
@@ -57,6 +68,7 @@ Full-duplex Ethernet can use **802.3x PAUSE frames** to ask a peer to stop trans
 
 - Ethernet/Wi-Fi frames carry IP packets over a local link.
 - Switches learn source MACs and forward within a VLAN; routers move packets between IP networks.
+- Both Ethernet ends must agree on a link mode; link-up alone does not confirm the selected speed and duplex.
 - Wi-Fi capacity is shared airtime, so link rate is not application throughput.
 - Path MTU is determined along a route; tunnels reduce usable payload.
 - Loopback tests the local network stack, not a physical network.
@@ -76,6 +88,8 @@ Full-duplex Ethernet can use **802.3x PAUSE frames** to ask a peer to stop trans
 **Does a 1500-byte interface MTU guarantee a 1500-byte packet can cross a tunnel?** No. Encapsulation may lower the path MTU.
 
 **Does promiscuous mode show all switched unicast traffic?** No. The switch must mirror or otherwise deliver that traffic to the port.
+
+**Does an Ethernet link reporting up prove both ends selected the same speed and duplex?** No. Check autonegotiation and link-partner details at both ends.
 
 ## Read next
 

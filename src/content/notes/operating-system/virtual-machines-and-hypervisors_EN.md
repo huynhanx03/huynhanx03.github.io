@@ -3,7 +3,7 @@ title: "Virtual machines and hypervisors: virtualizing a complete machine"
 category: "Operating System"
 tags: ["virtualization", "virtual machine", "hypervisor"]
 description: "Distinguish VMs from processes and containers, understand hypervisors, and see how guests appear to own hardware."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/virtual-machines-and-hypervisors"
 ---
 
@@ -19,7 +19,7 @@ A hypervisor must isolate CPU state, memory, and devices among guests. Hardware 
 
 A guest believes it has logical CPUs and runs its own kernel. The hypervisor schedules physical CPU time among virtual CPUs (vCPUs). When the guest performs a controlled operation, the CPU/hypervisor transfers to the management layer. If a VM has many vCPUs but the host lacks enough free physical CPUs, guest tasks can wait for the host scheduler.
 
-In a classic software-virtualization model, the guest kernel runs at lower privilege than the hypervisor. The guest still installs its own trap handler; the hypervisor records it and forwards appropriate traps into the guest. If the guest attempts a privileged instruction such as updating a TLB or returning from a trap, its lower privilege causes a trap back to the hypervisor for checking or emulation. This extra layer can make system calls and TLB misses more expensive. Modern VT-x/AMD-V hardware assistance handles many cases differently, so this is a historical explanatory model, not a description of every current machine.
+On current x86 systems, a hypervisor uses hardware virtualization to run a guest in a controlled mode: Intel VT-x switches between VMX root and non-root using VM entry/VM exit, while VMCS holds guest/host state and exit controls. Extended Page Tables (EPT) translate guest-physical addresses to host-physical addresses without trapping to the hypervisor on every memory access. AMD SVM uses a VMCB, `VMRUN`/`VMEXIT`, and Nested Paging (NPT) for the corresponding translation stage. An operation causes a VM exit only when the configured controls require it; the hypervisor handles the reason and resumes the guest. See the [Intel SDM, Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) and [AMD64 APM, Volume 2](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2).
 
 CPU time as seen by guest and host differs. Oversubscription makes latency variable. Pinning vCPUs can improve locality but reduces scheduling flexibility.
 
@@ -43,6 +43,8 @@ A guest process uses virtual address → guest physical frame through the guest 
 
 The hypervisor often cannot tell whether the guest OS is idle or zeroing pages, for security reasons. This “information gap” can lead to poor CPU allocation or a page being zeroed twice. Implicit inference estimates some state without changing the interface; paravirtualization lets a guest cooperate explicitly, but requires guest support and trades transparency/compatibility.
 
+Do not confuse nested paging with nested virtualization. Nested paging describes guest virtual → guest physical → host physical translation. With nested virtualization, L1 is a hypervisor running inside an L0-managed VM, and L1 creates a VM for an L2 guest. L0 must emulate or forward part of the VT-x/AMD-V interface to L1 while retaining real control. The extra state, exit, memory, and I/O coordination can make L2 more expensive; KVM enables this path only when the hardware and configuration support it. See [KVM: running nested guests](https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html).
+
 ## Summary
 
 - A VM has its own guest OS/kernel; the hypervisor shares host hardware.
@@ -64,3 +66,9 @@ The hypervisor often cannot tell whether the guest OS is idle or zeroing pages, 
 ## Read next
 
 Containers share the host kernel; the next note compares these isolation levels.
+
+## Further reading
+
+- [KVM: running nested guests](https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html)
+- [Intel SDM, Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+- [AMD64 APM, Volume 2](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)

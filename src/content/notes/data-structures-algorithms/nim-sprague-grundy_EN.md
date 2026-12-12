@@ -9,7 +9,7 @@ seriesOrder: 35
 tags: ["game-theory", "nim", "sprague-grundy", "mex"]
 description: "Normal play, the Nim xor invariant, mex values, and independent sums of impartial games."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Three piles contain 3,4,5 stones. A move removes at least one stone from exactly one pile; the player with no legal move loses. Searching the entire move tree is possible, but the state count grows quickly. Nim supplies an xor test; Sprague–Grundy explains when it extends to other games.
@@ -46,9 +46,20 @@ func NimWinning(piles []uint64) bool {
     for _, pile := range piles { x ^= pile }
     return x != 0
 }
+
+func FindNimMove(piles []uint64) (index int, target uint64, ok bool) {
+    var x uint64
+    for _, pile := range piles { x ^= pile }
+    if x == 0 { return 0, 0, false }
+    for i, pile := range piles {
+        target := pile ^ x
+        if target < pile { return i, target, true }
+    }
+    return 0, 0, false // Impossible when x != 0.
+}
 ```
 
-This Go function returns whether a winning move exists, not the move itself; the highest-bit construction provides it. Time is O(k), memory O(1). All-empty piles give xor zero and a first-player loss as required. If the rules allow only one or two stones per move, b=a xor x may be illegal, so using raw pile sizes in Nim's formula is unjustified.
+`NimWinning` classifies the position; `FindNimMove` returns the pile index and its new size after a winning move. Both take O(k) time and O(1) memory. All-empty piles give xor zero and a first-player loss as required. If the rules allow only one or two stones per move, `target=pile xor x` may be illegal, so using raw pile sizes in Nim's formula is unjustified.
 
 ## Grundy values retain more than a winning/losing label
 
@@ -72,11 +83,29 @@ The two previous positions always supply the other two values in {0,1,2}, provin
 {"id":"grundy-mex","preset":"normal"}
 ```
 
+On a state DAG, memoized DFS computes these values. If s has d legal moves, its mex is at most d: its option set contains at most d distinct values.
+
+```text
+Grundy(s):
+    if memo contains s: return memo[s]
+    seen[0..d] ← false
+    for each state t reachable in one move from s:
+        v ← Grundy(t)
+        if v ≤ d: seen[v] ← true
+    g ← the smallest value in [0,d] not marked
+    memo[s] ← g
+    return g
+```
+
+Each state is computed once. A full DAG traversal takes O(V+E) time when the mark array is cleared and scanned in time proportional to each state's out-degree. Memoization uses O(V) space, apart from the graph and DFS stack. This recursion does not work when the state graph has cycles; first determine whether play must terminate and analyze cycles under the relevant game model.
+
 ## When may subgames be combined by xor?
 
 The Sprague–Grundy theorem says the sum of independent impartial games under normal play has Grundy value equal to the xor of their values. A sum means a move changes exactly one subgame; all others stay unchanged. Drawing several piles on a screen does not establish independence.
 
-Two piles of sizes 4 and 5 with one-or-two removal have values 1 and 2, so xor 3 and a winning position. A move making the xor zero must still correspond to a legal edge in the original game. If a move changes both piles, or allowed removals depend on a previously selected pile, this sum model cannot be applied directly.
+Here is why xor appears. Let G be the xor of all component Grundy values. A move changes one component, and its new value cannot equal its old value: the mex definition excludes the current Grundy value from that position's options. Therefore no move preserves xor G. Conversely, for any y<G, inspect the highest bit where y and G differ. G has 1 and y has 0 there, so at least one component Grundy value x has that bit set. Set `z=x xor G xor y`. Higher bits of z and x match, while this bit of z becomes 0, so z<x. By the mex definition, the component with value x has a move to a position with Grundy value z. The total xor after that move is y. Thus the option values contain every number below G and exclude G; their mex is G.
+
+Two piles of sizes 4 and 5 with one-or-two removal have values 1 and 2, so xor 3 and a winning position. Remove one stone from the pile of 5: its value becomes g(4)=1, so the new xor is `1 xor 1=0`. A move making the xor zero must still be a legal edge in the original game. If a move changes both piles, or allowed removals depend on a previously selected pile, this sum model cannot be applied directly.
 
 Memoization avoids recomputing states reached along several paths. On a finite graph, efficient mex work depends on outgoing edges and the relevant value range; evaluating a state with many moves is not automatically O(1). The feasible number of states determines whether direct DP is practical.
 
@@ -90,4 +119,4 @@ Memoization avoids recomputing states reached along several paths. On a finite g
 
 ## References
 
-[MIT — Theory of impartial games](https://ocw.mit.edu/courses/es-268-the-mathematics-in-toys-and-games-spring-2010/a56c2f19070acfc62af446e3d7ddc4b4_MITES_268S10_Ses1_slides.pdf) presents the assumptions of Sprague–Grundy. [Minimax and alpha–beta](/en/notes/data-structures-algorithms/alpha-beta-pruning/) considers adversarial search using evaluation values.
+[MIT — Theory of impartial games](https://ocw.mit.edu/courses/es-268-the-mathematics-in-toys-and-games-spring-2010/a56c2f19070acfc62af446e3d7ddc4b4_MITES_268S10_Ses1_slides.pdf) introduces N/P-positions, the Nim strategy proof, mex values and the disjunctive-sum theorem. [Minimax and alpha–beta](/en/notes/data-structures-algorithms/alpha-beta-pruning/) considers adversarial search using evaluation values.

@@ -9,7 +9,7 @@ seriesOrder: 5
 tags: ["recursion", "call-stack", "recurrence", "go"]
 description: "Base cases, progress, the call stack, inductive correctness, and separate time and memory analysis."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 To sum [4,1,3], we can say “4 plus the sum of [1,3].” The remaining question has the same form with fewer elements. Recursion uses an answer to a smaller instance to complete the current one.
@@ -25,7 +25,7 @@ func SumFrom(a []int, i int) int {
     if i == len(a) { // base case: no elements remain
         return 0
     }
-    return a[i] + SumFrom(a, i+1) // bài toán nhỏ hơn
+    return a[i] + SumFrom(a, i+1) // smaller subproblem
 }
 ```
 
@@ -87,16 +87,45 @@ For arrays, index pairs (left,right) identify the range without copying it on ev
 
 For a tree, the current node is often natural state. On cyclic graphs, passing only a node without parent/visited information or another condition can recurse forever. A call that merely seems closer to the root does not replace a termination measure.
 
+Temporary state should belong to the current call or be restored before returning. If several calls mutate one global variable or shared slice, a later branch can see leftovers from an earlier one. Mutual recursion between functions is still recursion; prove that each cycle of calls makes progress toward a base case.
+
 Before coding, write four concrete statements: what this call returns, its immediate-return case, how child results combine, and which nonnegative integer measure decreases. Missing state can make the same parameters require different answers; missing progress can revisit exactly the same state.
 
 ## Related techniques use subproblems differently
 
 Divide and conquer solves mostly separate parts and combines them, as in merge sort. Backtracking tries a choice, recurses, and undoes state before another branch. DP saves repeated states. All may use recursion but differ in branch relationships and reuse. Draw states and dependencies before naming a technique.
 
+## Tree-shaped data already contains recursive subproblems
+
+For a binary tree, a node's height is one plus the larger height of its two subtrees. An empty tree has height zero, a natural stopping case:
+
+```go
+type TreeNode struct {
+    Value       int
+    Left, Right *TreeNode
+}
+
+func Height(root *TreeNode) int {
+    if root == nil {
+        return 0
+    }
+    leftHeight := Height(root.Left)
+    rightHeight := Height(root.Right)
+    if leftHeight > rightHeight {
+        return leftHeight + 1
+    }
+    return rightHeight + 1
+}
+```
+
+Each node is processed once, so time is `O(n)`. The stack holds a path from the root to the current node, using `O(h)` space for tree height `h`: a balanced tree has `h=O(log n)`, while a skewed tree can have `h=O(n)`. This contract assumes an acyclic tree; a node shared by multiple parents may be recomputed, and a cycle can prevent termination. See [Trees and traversals](/en/notes/data-structures-algorithms/trees-and-traversals/) for tree traversal and height conventions.
+
 ## Reason it through
 
-**1.** What should MaxFrom(a,i) return for an empty remainder? **2.** What are recursive binary search's time and stack costs? **3.** How does a summing loop correspond to induction?
+**1.** What should MaxFrom(a,i) return for an empty remainder? **2.** What are recursive binary search's time and stack costs? **3.** What is the maximum call depth for `Height` on a skewed n-node tree? **4.** How does a summing loop correspond to induction?
 
-**Answers:** Max should return (int,bool) or another explicit absence contract. Empty means false; do not mix absence with a valid 0 or MinInt. Binary search calls one half and does O(1) other work, giving O(log n) time and stack if ranges are not copied; iteration can use O(1) auxiliary space. The summing loop's invariant covers the processed prefix, whereas the recursive assumption covers the suffix returned by a child. Both build correctness from smaller states.
+**Answers:** Max should return (int,bool) or another explicit absence contract. Empty means false; do not mix absence with a valid 0 or MinInt. Binary search calls one half and does O(1) other work, giving O(log n) time and stack if ranges are not copied; iteration can use O(1) auxiliary space. A skewed tree has height n, so `Height` can use O(n) stack space. The summing loop's invariant covers the processed prefix, whereas the recursive assumption covers the suffix returned by a child. Both build correctness from smaller states.
 
 To see repetition, draw F(5) and mark every F(3),F(2). Repeated names reveal reusable work without needing to run the naive function at a large n.
+
+*Further reading: [VNOI Wiki — Recursion and Backtracking](https://github.com/VNOI-Admin/vnoi_wiki/blob/master/algo/basic/backtracking.md) introduces base cases and recursive steps through factorial, Fibonacci, and configuration generation; [MIT 6.005 — Reading 10: Recursion](https://ocw.mit.edu/ans7870/6/6.005/s16/classes/10-recursion/) covers stack behavior, subproblem choice, helper methods, and recursive data; [MIT 6.006 — Lecture 15](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/9eb3e9a51a7b5b60b0f67c2277f8b0ee_MIT6_006S20_lec15.pdf) contrasts Fibonacci's call tree with repeated subproblems that can be stored.

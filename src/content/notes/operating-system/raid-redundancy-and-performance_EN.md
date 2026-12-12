@@ -3,7 +3,7 @@ title: "RAID: performance, capacity, and fault tolerance"
 category: "Operating System"
 tags: ["storage", "raid", "reliability"]
 description: "Understand striping, mirroring, parity, and why RAID does not replace backups."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/raid-redundancy-and-performance"
 ---
 
@@ -49,4 +49,4 @@ RAID can be implemented by a hardware controller or in kernel software. Understa
 
 ## Read next
 
-RAID provides a logical device; the filesystem above it organizes files and directories.
+Continue with [RAID levels and the parity write hole](/en/notes/operating-system/raid-levels-write-hole/) for mapping, capacity, and I/O costs, then [rebuilds, scrubbing, and failure modes](/en/notes/operating-system/raid-rebuild-scrubbing-and-failure-modes/) for the risks of reconstructing data. The filesystem above RAID still has to organize files and directories and handle crash consistency.

@@ -65,7 +65,7 @@ Isolation does not replace schema invariants. Unique, foreign-key, and check con
 
 If an update changes no column referenced by an index and the page has room, PostgreSQL may perform a HOT (heap-only tuple) update: the new tuple stays on the same page, avoiding new entries in every index. This can reduce index writes, but is not guaranteed for every update. Indexing more columns can reduce HOT opportunities.
 
-Pruning removes dead versions from a page when possible, while vacuum works more broadly and updates visibility/free-space metadata. A long transaction or an old replication-slot horizon can keep old versions necessary and cause table growth. See the separate note on [vacuum, freezing, and maintenance](./postgresql-vacuum-freezing-and-maintenance).
+Pruning removes dead versions from a page when possible, while vacuum works more broadly and updates visibility/free-space metadata. A long transaction or an old replication-slot horizon can keep old versions necessary and cause table growth. See the separate note on [vacuum, freezing, and maintenance](../postgresql-vacuum-freezing-and-maintenance/).
 
 ## Virtual transactions, savepoints, and errors
 

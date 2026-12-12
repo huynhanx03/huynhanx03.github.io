@@ -2,7 +2,7 @@
 title: "Memory, scaling và vận hành Redis"
 category: "Database"
 description: "Lập ngân sách RAM, chọn eviction, shard/Cluster, bảo mật và quan sát lỗi Redis thực tế."
-updated: 2026-10-17
+updated: 2026-10-27
 translationKey: "database/redis-memory-scaling-and-operations"
 ---
 
@@ -16,9 +16,9 @@ Eviction policy như `allkeys-lru`, `allkeys-lfu`, `volatile-*`, `random` hay `n
 
 ## Encoding gọn cho collection nhỏ
 
-Redis có thể lưu Hash/List/Sorted set nhỏ bằng encoding liên tục, ít pointer và metadata hơn hash table/linked structure thông thường. Set chỉ gồm integer nhỏ có thể dùng `intset`; từ Redis 7.2, Set nhỏ còn có thể dùng listpack. Các ngưỡng giới hạn số entry và độ dài value; khi vượt, Redis tự chuyển sang encoding bình thường mà không đổi API. Sách gọi compact encoding của List/Hash/ZSET là ziplist; Redis 7 thay chúng bằng listpack trong nhiều cấu trúc, nên phải xem config/version thay vì copy `*-max-ziplist-*` cũ.
+Redis có thể chọn representation gọn cho collection nhỏ và representation khác khi collection lớn hoặc value dài hơn. Đừng đoán ngưỡng hay encoding: kiểm tra tài liệu của đúng release và xem key thật bằng `OBJECT ENCODING`; dùng `MEMORY USAGE`, `INFO memory` và RSS để so sánh từng key với toàn process. Phần [encoding và cách đo RAM](../redis-memory-models-and-compact-structures/) đi sâu vào lựa chọn này.
 
-Compact encoding giảm overhead nhưng thường phải quét/di chuyển nhiều byte khi đọc hoặc cập nhật một phần tử. Tăng threshold có thể giảm RAM mà làm p95/p99 xấu đi và tạo conversion latency khi collection vượt ngưỡng. Đo với cardinality/value gần production; `OBJECT ENCODING` xem representation và `MEMORY USAGE` ước lượng key-level cost, còn `INFO memory`/RSS cho góc nhìn toàn process. Không lấy benchmark ziplist/intset trong sách làm ngưỡng mặc định hiện nay.
+Representation gọn có thể giảm allocation và metadata, nhưng thao tác cập nhật có thể tốn hơn khi dữ liệu lớn lên. Hãy so sánh p95/p99 ở cardinality, value length và thao tác gần production; không tăng ngưỡng chỉ vì một phép đo RAM giảm.
 
 Độ dài key, field và member cũng cộng dồn: hàng trăm triệu key có prefix dài có thể tốn đáng kể. Thiết kế namespace dễ quản lý trước, chỉ rút gọn nếu tiết kiệm đã đo được và vẫn tránh va chạm/khó debug. Với nhiều string ngắn dạng `namespace:id`, gom chúng vào Hash sharded đôi khi giảm overhead mỗi top-level key; đổi lại đọc `HGETALL`/scan và TTL từng value không còn đơn giản.
 
@@ -28,7 +28,7 @@ Sharding ở đây chia một cấu trúc lớn thành nhiều key trên cùng R
 
 Sharded Hash vẫn cho `HGET`/`HSET` theo field vì biết shard, nhưng thao tác toàn bộ cần quét nhiều Hash và merge. Sharded Set cho membership/add theo member; phép union/intersection/count tổng thể phải phối hợp các shard và có thể tạo temporary data lớn. Shard ZSET khó hơn: rank/range toàn cục cần lấy ứng viên từ nhiều shard rồi merge top-K, còn rank/count chính xác thường buộc fanout rộng. Chỉ shard khi có access pattern giới hạn rõ, chấp nhận được query không hỗ trợ trực tiếp và lợi ích RAM/latency lớn hơn chi phí ứng dụng.
 
-Ví dụ unique visitor trong sách giữ 15 chữ số hex đầu của UUID rồi đổi thành integer. Đây là số 60 bit để lưu; với UUIDv4, nibble version cố định nằm bên trong prefix này, nên còn khoảng 56 bit ngẫu nhiên. Nó vừa với signed integer của `intset`, nhưng là counter xấp xỉ: hai UUID khác nhau có thể trùng prefix và bị tính thành một visitor. Với `n` visitor độc lập và đều trên không gian `2^56`, xác suất có ít nhất một collision xấp xỉ `1 - exp(-n(n-1)/(2 × 2^56))`: khoảng **0,43% ở 25 triệu** và **35% ở 250 triệu** trong cùng khoảng đo. *Redis in Action* nêu dưới 1% ở 250 triệu và khoảng một lần mỗi 2.739 năm ở 25 triệu/ngày; hai con số đó không khớp birthday bound với 56 bit, nên không nên dùng chúng để lập ngân sách sai số. Muốn đếm chính xác thì giữ ID đầy đủ; nếu chỉ cần cardinality xấp xỉ, cân nhắc HyperLogLog. `SADD` chỉ biết member sau khi rút gọn đã xuất hiện hay chưa, không thể nhận ra collision giữa hai ID gốc. TTL đặt cho từng shard/bucket để thu hồi dữ liệu theo ngày.
+Khi đếm visitor, trước hết quyết định cần kết quả chính xác hay ước lượng. Muốn chính xác, lưu ID đầy đủ trong Set hoặc một cấu trúc có semantics phù hợp; tự rút ngắn UUID có thể gộp hai người khác nhau do collision. Nếu chỉ cần cardinality xấp xỉ và chấp nhận sai số đã nêu rõ, Redis HyperLogLog được thiết kế cho mục đích đó. Đặt TTL trên key hoặc shard theo cửa sổ thời gian nếu dữ liệu cần tự hết hạn.
 
 ## Pack bit/byte vào String
 

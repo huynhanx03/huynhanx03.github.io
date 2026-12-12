@@ -9,12 +9,12 @@ seriesOrder: 2
 tags: ["greedy", "exchange-argument", "interval-scheduling"]
 description: "Distinguish a greedy intuition from a proof using interval scheduling and counterexamples."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 One room can host one job at a time. Jobs have fixed start and end times; we want to accept as many as possible. Choosing the earliest start sounds plausible, but one all-day job can block many short jobs. A greedy algorithm needs a precise criterion and a proof that committing to it preserves an optimal solution.
 
-Greedy algorithms build a solution without revisiting choices. The proof need not show that every optimum includes a choice, only that some optimum agrees with it, leaving a remaining subproblem to solve.
+Greedy algorithms build a solution without revisiting choices. A correctness proof usually shows that a local choice can appear in some optimum—the **greedy-choice property**—and that the remaining problem keeps the same structure to solve next—**optimal substructure**. The choice need not belong to every optimum; it is enough that at least one optimum agrees with it.
 
 ## Which opportunities does an early finish preserve?
 
@@ -51,6 +51,8 @@ After choosing `g`, discard intervals starting before its finish. The remaining 
 
 Sorting takes `O(n log n)` and one scan takes `O(n)`. The result stores at most `n` intervals; sorting's auxiliary storage depends on implementation. Accepted decisions are never retried.
 
+A **feasible** schedule simply has no overlapping jobs. A **maximal** schedule cannot accept another job, while a **maximum** schedule contains the most jobs among all feasible schedules. Maximal does not mean maximum: shortest-first can produce a schedule to which no job can be added while still missing a larger schedule. A greedy proof must establish global maximum cardinality.
+
 ```note-visualization
 {"id":"interval-scheduling","preset":"normal"}
 ```
@@ -65,12 +67,26 @@ Likewise, coin denominations `[1,3,4]` and target 6 give largest-first `4+1+1`, 
 {"id":"greedy-coin-counterexample","preset":"normal"}
 ```
 
+## When the objective changes, the old rule may fail
+
+In the problem above every job has equal value, so the objective is to maximize **count**. If each job has a weight, the objective becomes maximizing **total weight**. Consider `[0,5)` with weight 100, `[0,2)` with weight 40, and `[2,4)` with weight 40. Earliest-finish selects the two short intervals for 80; the single long interval is worth 100. Finishing early no longer preserves the objective's value.
+
+After sorting by finish time, number intervals from 1 to `n`. Let `p(i)` be the largest index less than `i` with `end[p(i)]<=start[i]`, or 0 if no earlier interval is compatible. Let `best[i]` be the maximum total weight among the first `i` intervals. For interval `i`, either skip it and keep `best[i-1]`, or take it and combine its weight with the best compatible prefix `best[p(i)]`:
+
+`best[i]=max(best[i-1], weight[i]+best[p(i)])`, with `best[0]=0`.
+
+This is dynamic programming: the take/skip decisions lead to already solved subproblems. Binary-search each `p(i)`, then compute the `n` states in order for `O(n log n)` time and `O(n)` memory. See [Dynamic programming: states, transitions, and evaluation order](/en/notes/data-structures-algorithms/dynamic-programming/).
+
 ## Identify the assumption supporting the exchange
 
 For fractional knapsack, a unit of weight from a high-ratio item can replace one from a lower-ratio item without decreasing value. Divisibility makes the exchange possible. In 0/1 knapsack arbitrary fractions cannot be exchanged, so the ratio rule loses its guarantee. [Branch and bound](/en/notes/data-structures-algorithms/branch-and-bound/) uses the fractional solution as a bound rather than an integer solution.
 
-Greedy also appears in MST through cuts and in exchange structures such as matroids. These names do not prove a new heuristic: identify an exchange preserving feasibility and quality. Without one, look for small counterexamples or consider fuller state descriptions such as DP.
+Greedy also appears in [MST through the cut property](/en/notes/data-structures-algorithms/minimum-spanning-trees/), fractional knapsack through exchanging fractional weight, and [Huffman coding](/en/notes/data-structures-algorithms/data-compression/) through a proof that the two least frequent symbols can be siblings at maximum depth. Each problem needs its own proof; the label “greedy” does not transfer one rule to another. If no safe choice is apparent, look for a small counterexample or consider fuller state descriptions such as DP.
 
-**Try it:** Why do positive-duration jobs with the same finish need no tie-break for optimal count? Where does shortest-first fail on `[0,3),[2,4),[3,6)`? How many coins make 6 with `[1,3,4]`?
+**Try it:** Why do positive-duration jobs with the same finish need no tie-break for optimal count? Where does shortest-first fail on `[0,3),[2,4),[3,6)`? How many coins make 6 with `[1,3,4]`? With `[0,5)` weighted 100, `[0,2)` weighted 40, and `[2,4)` weighted 40, which jobs should be selected?
 
-**Explanations:** Either equal-finish choice leaves the same possible continuations, preserving the exchange proof. `[2,4)` is shortest but blocks both mutually compatible alternatives. Target 6 needs two coins `3+3`; greedy uses three and is not optimal.
+**Explanations:** Either equal-finish choice leaves the same possible continuations, preserving the exchange proof. `[2,4)` is shortest but blocks both mutually compatible alternatives. Target 6 needs two coins `3+3`; greedy uses three and is not optimal. With weights, choose `[0,5)` for 100, exceeding the two short intervals' combined 80.
+
+## Sources and further reading
+
+MIT OpenCourseWare, [6.046J Lecture 1: Interval Scheduling](https://live.ocw.mit.edu/courses/6-046j-design-and-analysis-of-algorithms-spring-2015/ff2a7015ff913fc01f0381d8f5126a9a_MIT6_046JS15_lec01.pdf) presents earliest-finish selection, an exchange-and-induction proof, and shows that weighted scheduling needs dynamic programming. [Lecture 2: Interval Scheduling](https://ocw.mit.edu/courses/6-046j-design-and-analysis-of-algorithms-spring-2012/7f4951b37f95a0046b215c6abec3af59_MIT6_046JS12_lec02.pdf) adds the runtime after sorting and a weighted-scheduling method.

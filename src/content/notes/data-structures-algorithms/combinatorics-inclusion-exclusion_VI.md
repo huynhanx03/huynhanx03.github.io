@@ -9,7 +9,7 @@ seriesOrder: 7
 tags: ["combinatorics", "permutation", "combination", "inclusion-exclusion"]
 description: "Quy tắc cộng/nhân, hoán vị/tổ hợp và cách sửa đếm trùng bằng dấu xen kẽ."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Có năm người, cần chọn hai người vào một nhóm. Nếu chọn trưởng nhóm rồi phó nhóm thì có 20 cách, nhưng nếu hai người có vai trò ngang nhau thì chỉ có 10. Trước khi viết công thức đếm, phải biết đổi thứ tự có tạo một kết quả mới hay không.
@@ -40,7 +40,18 @@ Với năm người chọn hai, các dãy (An,Bình) và (Bình,An) biểu diễ
 
 Khi vật trùng loại, cũng phải xác định điều gì được coi là khác. Với AAB, tạm đánh nhãn A₁,A₂ cho 3!=6 dãy; bỏ nhãn thì mỗi dãy bị đếm 2! lần. Còn đúng AAB, ABA, BAA. Tổng quát với nhóm kích thước a₁,...,a_t có `n!/(a₁!...a_t!)` dãy phân biệt.
 
-Chọn lặp/không lặp, vật phân biệt/không phân biệt và hộp có nhãn/không nhãn là các mô hình khác. Một cách tự kiểm tra là lấy trường hợp rất nhỏ, liệt kê vài cấu hình và hỏi công thức có gộp đúng những cấu hình được coi là một hay không.
+Chọn lặp/không lặp, vật phân biệt/không phân biệt và hộp có nhãn/không nhãn là các mô hình khác. Với m loại phân biệt và cần lấy k món, bốn trường hợp phổ biến là:
+
+| Có xét thứ tự? | Có chọn lặp? | Số cách |
+| --- | --- | --- |
+| Có | Không | `m!/(m−k)!`, khi k≤m |
+| Không | Không | `C(m,k)`, khi k≤m |
+| Có | Có | `m^k` |
+| Không | Có | `C(m+k−1,k)` |
+
+Dòng cuối đếm một nhóm k món từ m loại, khi các món cùng loại không phân biệt nhau. Gọi `x_i` là số món lấy từ loại i; ta cần nghiệm nguyên không âm của `x₁+...+x_m=k`. Viết k dấu sao rồi chèn m−1 vạch để chia thành m nhóm. Có tổng cộng `k+m−1` vị trí, chọn k vị trí đặt sao nên có `C(k+m−1,k)` cách. Với ba loại và chọn hai món, sáu nhóm là AA, AB, AC, BB, BC, CC. Nếu mỗi loại phải xuất hiện ít nhất một lần, đặt `y_i=x_i−1`; khi k≥m, số cách còn `C(k−1,m−1)`, còn k<m thì bằng 0.
+
+Một cách tự kiểm tra mọi công thức đếm là lấy trường hợp rất nhỏ, liệt kê vài cấu hình và hỏi công thức có gộp đúng những cấu hình được coi là một hay không.
 
 ## Bao hàm–loại trừ sửa số lần đếm của từng đối tượng
 
@@ -56,11 +67,15 @@ Một phần tử thuộc đúng t tập xuất hiện với tổng hệ số `C
 {"id":"inclusion-exclusion","preset":"normal"}
 ```
 
-Với giao các tập “chia hết cho d_i”, ta cần đếm bội của lcm các d_i. Nếu các d_i là prime phân biệt thì lcm là tích; với 4 và 6, lcm là 12, không phải 24. Chọn sai mẫu số ở giao sẽ khiến bao hàm–loại trừ đúng về hình thức nhưng sai số đếm.
+Với các tập “chia hết cho d_i”, giao của chúng gồm các bội của `lcm(d_i)`, nên trong 1..N có `⌊N/lcm(d_i)⌋` phần tử. Nếu d_i là các prime phân biệt, lcm bằng tích; còn với 4 và 6, lcm là 12 chứ không phải 24.
 
-Muốn đếm số không thuộc tập nào, lấy kích thước vũ trụ trừ hợp. Trong 1..60, số không chia hết cho 2 và cũng không chia hết cho 3 là `60−30−20+10=20`. Cụm “không chia hết cho 2 hoặc 3” dễ gây nhập nhằng ngôn ngữ; cần nêu rõ là cả hai điều kiện không chia hết đều phải đúng.
+Đếm trong 1..30 các số không chia hết cho **bất kỳ số nào** trong ba số 2, 3, 5. Bắt đầu với cả 30 số, rồi sửa số lần đếm theo kích thước tập con:
 
-Dùng trực tiếp k tập có 2^k−1 giao cần xét, nên phù hợp khi k nhỏ hoặc có cách gom các giao đặc biệt. Chi phí mỗi giao và nguy cơ tràn khi tính lcm cũng phải tính vào triển khai; nếu lcm vượt giới hạn đếm N thì giao không còn phần tử trong 1..N.
+`30−⌊30/2⌋−⌊30/3⌋−⌊30/5⌋+⌊30/6⌋+⌊30/10⌋+⌊30/15⌋−⌊30/30⌋=8`.
+
+Các số còn lại là 1,7,11,13,17,19,23,29. Mỗi cặp prime tạo giao là bội của tích của chúng; giao ba tập là bội của 30. Kết quả cũng bằng `φ(30)`, nối cách đếm bằng tập con với hàm phi đã học.
+
+Với k điều kiện, có `2^k−1` tập con không rỗng cần xét. Nếu tính lại tích hoặc lcm từ đầu cho từng tập con, cách trực tiếp tốn O(k·2^k) phép xử lý; nó hợp lý khi k nhỏ hoặc các giao có cấu trúc để gom. Khi các điều kiện là chia hết cho những prime phân biệt, có thể nhân chúng để lấy lcm. Trước bước `product *= p`, hãy kiểm tra `product > N/p`; nếu đúng, giao đó không có bội nào trong 1..N và ta dừng giao ấy mà không gây tràn số.
 
 ## Khi công thức đóng không thuận tiện: chia bài thành hai nhánh
 
@@ -77,9 +92,10 @@ Chẳng hạn hàng n=4 có 1,4,6,4,1. Lên n=5, giá trị k=2 là 4+6=10. Ta �
 1. Có bao nhiêu chuỗi bốn bit có ít nhất một bit 1?
 2. Đếm số trong 1..60 không chia hết cho 2 và không chia hết cho 3.
 3. Nếu AAB có thêm một B thành AABB thì có bao nhiêu dãy phân biệt?
+4. Chọn bốn món từ ba loại, không xét thứ tự, cho phép lặp nhưng mỗi loại phải xuất hiện ít nhất một lần. Có bao nhiêu cách?
 
-**Lời giải:** (1) Có 2⁴ chuỗi, bỏ đúng chuỗi 0000, còn 15; đếm bù thuận tiện hơn liệt kê từng số lượng bit 1. (2) `60−30−20+10=20`, giao là bội của 6. (3) `4!/(2!2!)=6`; hai nhóm hoán đổi nội bộ không tạo dãy mới. Nếu vật có nhãn riêng, đáp án sẽ khác.
+**Lời giải:** (1) Có 2⁴ chuỗi, bỏ đúng chuỗi 0000, còn 15; đếm bù thuận tiện hơn liệt kê từng số lượng bit 1. (2) `60−30−20+10=20`, giao là bội của 6. (3) `4!/(2!2!)=6`; hai nhóm hoán đổi nội bộ không tạo dãy mới. Nếu vật có nhãn riêng, đáp án sẽ khác. (4) Đặt số món mỗi loại là `x₁,x₂,x₃≥1`; sau khi dành trước một món cho mỗi loại, còn một món cần phân vào ba loại. Sao và hai vạch cho `C(3,2)=3` cách.
 
 ## Đọc tiếp
 
-[VNOI — bao hàm–loại trừ](https://wiki.vnoi.info/algo/algebra/pie) có các ứng dụng đếm. Bài [tổ hợp modulo, Lucas và Wilson](/vi/notes/data-structures-algorithms/binomial-lucas-wilson/) giải thích khi phép chia giai thừa không thể thực hiện trực tiếp trong modulo; bài [xác suất](/vi/notes/data-structures-algorithms/probability-for-algorithms/) dùng phép đếm làm tử và mẫu của phân bố đồng khả năng.
+[MIT 6.042J — Mathematics for Computer Science](https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/93cad640cf3ed0b23ef70688f452d4d5_MIT6_042JF10_notes.pdf), §§11.3, 11.6, 11.8 và 12.6.3, phát triển quy tắc nhân, hệ số đa thức, bao hàm–loại trừ và chọn lặp. [VNOI — bao hàm–loại trừ](https://wiki.vnoi.info/algo/algebra/pie) có thêm bài toán ứng dụng; [VNOI — phép toán bit](https://wiki.vnoi.info/algo/basic/bitwise-operators) minh họa duyệt tập con và ứng dụng đếm nguyên tố cùng nhau. Bài [tổ hợp modulo, Lucas và Wilson](/vi/notes/data-structures-algorithms/binomial-lucas-wilson/) giải thích khi phép chia giai thừa không thể thực hiện trực tiếp trong modulo; bài [xác suất](/vi/notes/data-structures-algorithms/probability-for-algorithms/) dùng phép đếm làm tử và mẫu của phân bố đồng khả năng.

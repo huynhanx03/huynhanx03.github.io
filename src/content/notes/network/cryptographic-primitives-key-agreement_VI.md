@@ -3,7 +3,7 @@ title: "Hash, MAC, chữ ký và key agreement trong mạng"
 category: "Network"
 tags: ["network", "cryptography", "mac", "key exchange"]
 description: "Phân biệt primitive mật mã và theo dõi cách protocol kết hợp chúng thành confidentiality, integrity và authentication."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "network/cryptographic-primitives-key-agreement"
 ---
 
@@ -19,7 +19,7 @@ Private key ký; public key verify. Chữ ký gắn dữ liệu với key nhưng
 
 ## Key agreement và forward secrecy
 
-Diffie-Hellman/ECDH cho hai bên tạo shared secret qua kênh công khai; handshake cần authenticate để chống MITM. Ephemeral key exchange xóa private ephemeral sau session có thể cung cấp forward secrecy. RSA key transport lịch sử khác semantics.
+Diffie–Hellman/ECDH cho hai bên tạo shared secret qua kênh công khai; handshake cần authenticate để chống MITM. Trong TLS 1.3, key establishment có thể dựa trên asymmetric exchange như (EC)DHE, PSK, hoặc kết hợp cả hai; chuẩn hiện hành cũng cho phép mở rộng handshake để dùng key-encapsulation mechanism (KEM). Khóa trong certificate có vai trò xác thực handshake, tách biệt với cách hai bên thiết lập traffic key. Ephemeral exchange mới cho forward secrecy khi mỗi phiên dùng giá trị mới và bí mật tạm thời được xóa; PSK-only không có bảo đảm này. Dữ liệu 0-RTT không có đầy đủ forward secrecy và có thể bị replay, nên chỉ dùng khi ứng dụng có thể xử lý an toàn yêu cầu lặp. [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html) mô tả key schedule và các chế độ này.
 
 DH tự nó chỉ giúp hai phía cùng tạo secret; nếu public value không được xác thực, Mallory có thể đứng giữa tạo hai shared secret khác nhau và chuyển tiếp dữ liệu. Chữ ký/certificate hoặc một kênh tin cậy phải gắn exchange với đúng peer. Forward secrecy nói về ảnh hưởng của việc lộ key dài hạn về sau: nó không cứu session nếu endpoint hoặc ephemeral secret bị lộ ngay lúc đang dùng.
 
@@ -35,7 +35,7 @@ Authenticated Encryption with Associated Data (AEAD) mã hóa payload và xác t
 
 Hash mật mã và checksum/FCS giải quyết hai bài toán khác nhau. Checksum/CRC chủ yếu bắt lỗi truyền ngẫu nhiên; hash công khai tạo fingerprint nhưng ai cũng tính lại được nên không chứng minh nguồn gửi. MAC như HMAC cần secret chung và xác thực được thông điệp giữa bên giữ secret; chữ ký số dùng private key để ký và public key để kiểm tra, nhưng không mã hóa dữ liệu và cần xác thực public key. MAC không cho nonrepudiation khi nhiều bên cùng giữ secret.
 
-Cipher suite chỉ định tổ hợp thuật toán theo phiên bản protocol. Suite TLS cũ có thể gộp key exchange, authentication và record protection; TLS 1.3 tách key exchange/chữ ký khỏi suite, vốn chọn AEAD và hash dùng với HKDF ([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.1.2)). Việc đổi primitive độc lập có thể giúp tiến hóa, nhưng hai đầu vẫn phải thống nhất suite tương thích. Ví dụ DES/3DES, SHA-1, tên suite, độ dài khóa và hướng dẫn triển khai trong sách 2012 là chi tiết theo thời điểm; không dùng làm khuyến nghị cấu hình hiện hành.
+Trong TLS 1.3, cipher suite chọn thuật toán AEAD bảo vệ record và hash dùng với HKDF; key agreement và chữ ký xác thực được thương lượng riêng. Vì vậy tên suite không cho biết toàn bộ handshake. Với dịch vụ mới, ưu tiên TLS 1.3 theo [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325.html); dùng thư viện TLS được duy trì và để cấu hình bảo mật theo khuyến nghị của nền tảng.
 
 ## Tóm tắt
 

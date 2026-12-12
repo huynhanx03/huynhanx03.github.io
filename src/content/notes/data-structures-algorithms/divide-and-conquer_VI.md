@@ -9,7 +9,7 @@ seriesOrder: 1
 tags: ["divide-and-conquer", "merge-sort", "recurrence", "master-theorem", "go"]
 description: "Đi từ merge sort đến cây đệ quy, Master theorem, và hiểu khi nào chia bài toán không giúp giảm chi phí."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một dãy chưa sắp có thể khó xử lý trực tiếp, nhưng hai dãy đã sắp thì trộn được bằng cách nhìn phần tử đầu còn lại của mỗi bên. Merge sort tận dụng điều này: chia dãy làm hai, sắp từng nửa, rồi giải bài toán ghép đơn giản hơn.
@@ -87,11 +87,11 @@ Số lời gọi không đủ tính thời gian nếu bỏ việc trộn. Ngư�
 
 Buffer chiếm `Θ(n)`. Hai nhánh chạy nối tiếp nên stack chỉ giữ một đường sâu `Θ(log n)` cùng lúc, không giữ toàn cây lời gọi trên stack. Tổng bộ nhớ phụ `Θ(n)`. Tạo buffer mới ở nhiều lời gọi có thể tăng tổng lượng cấp phát và áp lực GC, dù cách tổ chức cụ thể có thể vẫn giữ cùng bậc thời gian hoặc bộ nhớ đỉnh; dùng lại buffer làm mục đích rõ và tránh cấp phát không cần thiết.
 
-Sắp xếp chỉ dùng so sánh có cận dưới worst-case `Ω(n log n)` trên dữ liệu tổng quát. Merge sort đạt bậc đó. Counting/radix sort có thể nhanh hơn theo n khi tận dụng miền khóa/chữ số; chúng đổi mô hình thao tác và thêm giả định, không phủ nhận cận dưới so sánh.
+Với `n` khóa phân biệt và thuật toán chỉ so sánh, mọi cách sắp xếp có ít nhất `n!` thứ tự đầu ra có thể xảy ra. Cây quyết định nhị phân phải có ít nhất `n!` lá, nên chiều cao worst-case ít nhất `log₂(n!)=Ω(n log n)`. Merge sort đạt `Θ(n log n)`, vì vậy tối ưu về bậc thời gian trong mô hình so sánh. Counting/radix sort có thể nhanh hơn theo `n` khi tận dụng miền khóa hoặc chữ số; chúng đổi mô hình thao tác và thêm giả định, không phủ nhận cận dưới này.
 
 ## Dùng cây đệ quy trước khi dùng một định lý
 
-Dạng quen thuộc `T(n)=aT(n/b)+f(n)` có a bài con gần bằng nhau, b>1 cố định, f(n) là việc ngoài đệ quy. Đặt `p=log_b a`; `n^p` phản ánh tốc độ tăng số lá. Những trường hợp cơ bản của Master theorem so f(n) với mốc này:
+Dạng quen thuộc `T(n)=aT(n/b)+f(n)` có `a≥1` bài con cùng cỡ `n/b` (hoặc lệch nhau do làm tròn), `b>1` cố định và `f(n)` không âm là công việc ngoài đệ quy. Đặt `p=log_b a`; `n^p` phản ánh tốc độ tăng số lá. Những trường hợp cơ bản của Master theorem so `f(n)` với mốc này:
 
 | Quan hệ thích hợp | Chi phí chủ yếu | Kết quả thường dùng |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Dạng quen thuộc `T(n)=aT(n/b)+f(n)` có a bài con gần bằng nhau, b>1 c�
 
 ## Những quan hệ bài toán con khác nhau
 
-Binary search chỉ tiếp tục một nửa, thường được gọi giảm để trị. Quicksort xử lý cả hai phía pivot, nhưng cân bằng hay không phụ thuộc phân hoạch; pivot đầu trên dãy tăng có thể liên tục tạo một phía n-1 và dẫn tới `Θ(n²)`. Pivot ngẫu nhiên cho bảo đảm kỳ vọng phù hợp chứ không làm mọi lần phân hoạch cân bằng.
+Binary search chỉ tiếp tục một nửa, thường được gọi giảm để trị. Quicksort xử lý cả hai phía pivot, nhưng cân bằng hay không phụ thuộc phân hoạch; pivot đầu trên dãy tăng gồm khóa phân biệt có thể liên tục tạo một phía n-1 và dẫn tới `Θ(n²)`. Chọn pivot ngẫu nhiên cho thời gian kỳ vọng `Θ(n log n)` trên đầu vào cố định, nhưng không loại bỏ trường hợp xấu `Θ(n²)`; không có nghĩa là mỗi lần chia đều cân bằng.
 
 DP lưu các trạng thái chồng lặp. Hai nửa merge sort không chồng nhau nên không cần memoization để tránh sắp lại cùng một nửa. Quay lui có thể chia thành nhiều lựa chọn nhưng còn hoàn tác trạng thái giữa các nhánh. Tên kỹ thuật nên đi sau việc hiểu quan hệ các phần, không thay cho sự phân tích ấy.
 
@@ -116,3 +116,5 @@ Trước một phép chia mới, hỏi phần con có cùng cấu trúc không, 
 **1.** Đổi `<=` trong trộn thành `<` ảnh hưởng gì? **2.** `3T(n/2)+Θ(n)` tăng theo bậc nào? **3.** Vì sao dãy tăng gây khó cho quicksort pivot đầu?
 
 **Giải thích:** Khi hai đầu bằng nhau, `<` chọn bên phải trước, có thể đảo thứ tự của hai bản ghi bằng khóa từ hai nửa, nên mất ổn định. Với truy hồi thứ hai, tầng j có việc tỷ lệ `n(3/2)^j`; tầng gần lá chi phối và cho `Θ(n^(log₂3))`. Với quicksort nói trên, pivot luôn là minimum, một phía rỗng và phía còn lại chỉ giảm một; cộng chi phí phân hoạch n+(n-1)+... cho bậc hai. Cần nêu cách xử lý khóa bằng nhau nếu dùng dữ liệu nhiều trùng.
+
+*Đọc thêm: [MIT 6.006 Recitation 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/1869dbf640ded6b31f1bd369d2001ef5_MIT6_006S20_r03.pdf) trình bày merge sort, tính đúng, truy hồi và các điều kiện Master theorem; [MIT 6.006 Lecture 5](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/78a3c3444de1ff837f81e52991c24a86_MIT6_006S20_lec5.pdf) chứng minh cận dưới sắp xếp so sánh bằng cây quyết định; [MIT 6.042J, mục 21.4.4](https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-spring-2015/mit6_042js15_textbook.pdf) phát biểu Master theorem và điều kiện đều đặn cho trường hợp cuối; [MIT 6.046J Lecture 6](https://ocw.mit.edu/courses/6-046j-design-and-analysis-of-algorithms-spring-2015/cb55cb123a557eed0738a1187a452c24_MIT6_046JS15_lec06.pdf) phân tích trường hợp xấu của quicksort pivot đầu và kỳ vọng của randomized quicksort.

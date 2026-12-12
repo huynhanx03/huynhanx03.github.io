@@ -3,7 +3,7 @@ title: "Stack and heap: understand lifetime before placement"
 category: "Operating System"
 tags: ["memory", "stack", "heap", "gc", "fundamentals"]
 description: "Understand frames, allocation, escape analysis, and fragmentation without inferring placement or performance from syntax."
-updated: 2026-10-15
+updated: 2026-10-30
 translationKey: "operating-system/stack_vs_heap"
 ---
 
@@ -87,4 +87,6 @@ See [Garbage collection](/en/notes/go/garbage_collection/) for why fewer live he
 
 **Is pointer placement enough to establish safe goroutine sharing?** No. Determine who reads/writes and how access is synchronized. See [Data races](/en/notes/fundamentals/concurrency_race/).
 
-References: [Go FAQ on stack/heap](https://go.dev/doc/faq#stack_or_heap), [Go GC guide](https://go.dev/doc/gc-guide).
+## Sources checked
+
+OSTEP, Chapter 14 §§14.1–14.3 (PDF pp. 141–144), introduces automatic stack storage and explicit heap allocation in C, including the boundary between a stack-held pointer and heap data. This is a baseline model, not a placement rule for every language. The Go-specific discussion was checked against the [Go FAQ on stack/heap](https://go.dev/doc/faq#stack_or_heap) and the [Go GC guide](https://go.dev/doc/gc-guide); escape decisions depend on the compiler and context.

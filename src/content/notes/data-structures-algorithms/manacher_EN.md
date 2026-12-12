@@ -9,7 +9,7 @@ seriesOrder: 30
 tags: ["string", "palindrome", "manacher"]
 description: "Use symmetry of the rightmost known palindrome to avoid repeating center expansion."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In an all-a string, expanding one center can reach almost both ends. Expanding the next repeats many comparisons, totaling O(n²) even when the question only asks for the longest palindrome at each center.
@@ -102,4 +102,4 @@ To test [l,r), set d=r−l. For odd d use center `(l+r−1)/2` and require odd�
 
 ## References
 
-[Manacher — A New Linear-Time “On-Line” Algorithm for Finding the Smallest Initial Palindrome of a String](https://dl.acm.org/doi/10.1145/321892.321896) is the original linear-time palindrome work; [VNOI — Manacher](https://wiki.vnoi.info/algo/string/manacher) presents an algorithm-training explanation.
+[Manacher — A New Linear-Time “On-Line” Algorithm for Finding the Smallest Initial Palindrome of a String](https://dl.acm.org/doi/10.1145/321892.321896) is the original work; [Algorithms: translations and community additions, §14.2](https://algmyr.se/upload/e-maxx.pdf) presents the two odd/even radius arrays and right-boundary argument; [VNOI — Manacher](https://wiki.vnoi.info/algo/string/manacher) presents an algorithm-training explanation.

@@ -3,7 +3,10 @@ title: "Đo hiệu năng CPU: latency, throughput và thời gian chờ"
 category: "Operating System"
 tags: ["performance", "latency", "throughput", "computer architecture"]
 description: "Phân biệt thời gian hoàn thành một việc với tốc độ xử lý nhiều việc, rồi tìm nút thắt có bằng chứng."
-updated: 2026-10-16
+updated: 2026-10-30
+sources:
+  - title: "Inside the Machine, Chapter 3: Pipelined Execution"
+    url: "https://nostarch.com/insidemachine"
 translationKey: "operating-system/performance-latency-throughput"
 ---
 
@@ -17,6 +20,19 @@ Một máy có thể hoàn tất một tác vụ nhanh hơn nhưng xử lý tổ
 Ví dụ, máy chủ xử lý 100 request mỗi giây có throughput 100 req/s trong khoảng đo. Nhưng một request cụ thể có thể mất 20 ms hoặc 2 giây. Cần xem phân phối latency, nhất là các phân vị như p50, p95 và p99; giá trị trung bình có thể che khuất một nhóm request rất chậm.
 
 CPU pipeline có thể tăng throughput bằng cách chồng lấp nhiều lệnh mà không làm latency của từng lệnh biến mất. Tương tự, chạy nhiều request đồng thời có thể tăng throughput tới lúc tài nguyên bão hòa, đồng thời làm latency tăng do tranh chấp.
+
+### Pipeline: latency của một lệnh khác tốc độ hoàn tất nhiều lệnh
+
+Sách dùng một pipeline bốn stage để tách hai phép đo. Giả sử mỗi stage mất 1 ns. Một lệnh vẫn đi qua đủ bốn stage nên latency của nó là 4 ns. Khi pipeline đã đầy, các stage xử lý những lệnh khác nhau cùng lúc và có thể hoàn tất một lệnh mỗi 1 ns.
+
+| Đại lượng trong mô hình | CPU một chu kỳ | Pipeline bốn stage |
+| --- | ---: | ---: |
+| Thời gian một lệnh đi hết pipeline | 4 ns | 4 ns |
+| Chu kỳ clock | 4 ns | 1 ns |
+| Tốc độ tối đa sau khi pipeline đầy | 0,25 lệnh/ns | 1 lệnh/ns |
+| Thời gian chạy 4 lệnh | 16 ns | 7 ns |
+
+Pipeline không làm lệnh đầu tiên có latency 1 ns: cần 4 ns để lệnh đó tới đích. Lợi ích lớn dần khi có đủ lệnh để giữ pipeline đầy. Trong ví dụ đơn giản này cả hai CPU có thể hoàn tất tối đa một lệnh mỗi chu kỳ (1 IPC), nhưng chu kỳ pipeline ngắn hơn nên tốc độ theo thời gian là khác. Khi đọc benchmark, cần phân biệt **IPC** (lệnh mỗi chu kỳ) với instruction throughput theo giây; số stall và thời gian nạp pipeline ảnh hưởng throughput trung bình.
 
 ## Thời gian CPU và thời gian chờ
 
@@ -82,6 +98,10 @@ Không nên chỉ so sánh một lần chạy hoặc kết luận từ benchmark
 **CPU có xung nhịp cao hơn chắc chắn làm chương trình nhanh hơn?** Không. Chương trình có thể bị giới hạn bởi bộ nhớ, I/O, đồng bộ hoặc phần khác.
 
 **Nếu tối ưu một đoạn code nhanh gấp 10 lần thì toàn ứng dụng nhanh gấp 10 lần?** Chỉ khi gần như toàn bộ thời gian nằm ở đoạn đó và overhead không đáng kể; Amdahl cho cách ước lượng giới hạn.
+
+## Nguồn và phạm vi
+
+*Inside the Machine*, Chương 3, bản in trang 51–58 / PDF trang 73–80, tách latency của lệnh, instruction throughput (IPC), thời gian lấp pipeline và tác động của stall. Ví dụ bốn stage ở đây dùng các số của mô hình sách để minh họa vì sao cùng IPC tối đa vẫn có thể cho tốc độ hoàn tất theo giây khác nhau. Công thức CPU time và Amdahl là các mô hình phân tích rộng hơn; chúng không mô tả mọi chi phí của một chương trình hoặc mọi kiểu CPU hiện đại.
 
 ## Đọc tiếp
 

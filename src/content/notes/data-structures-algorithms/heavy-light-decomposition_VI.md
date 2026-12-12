@@ -9,7 +9,7 @@ seriesOrder: 24
 tags: ["tree", "heavy-light-decomposition", "path-query", "segment-tree"]
 description: "Chia cây thành các chuỗi nặng để biến truy vấn trên đường đi thành ít truy vấn đoạn."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-29
 ---
 
 Segment tree hiểu một đoạn liên tiếp của mảng, còn đường giữa hai nút cây có thể đi lên một nhánh rồi xuống nhánh khác. Nếu đưa toàn bộ đường vào từng query bằng DFS, ta vẫn phải thăm nhiều nút. Heavy-Light Decomposition (HLD) chọn cách chia cây sao cho mỗi đường được ghép từ ít đoạn mảng.
@@ -34,6 +34,8 @@ Có thể cài một mảng chung bằng cách đánh số liên tiếp khi đi 
 
 Khi `head[u]!=head[v]`, chọn phía có đầu chuỗi sâu hơn. Đoạn từ đầu ấy tới nút hiện tại nằm hoàn toàn trên đường đang hỏi. Lấy tổng đoạn rồi nhảy sang cha của đầu chuỗi, tức đi qua một cạnh nhẹ. Khi hai nút cùng chuỗi, chỉ còn một đoạn giữa vị trí của chúng.
 
+Một số code tìm LCA bằng cách so sánh `ChainID` thay vì độ sâu đầu chuỗi. Cách đó chỉ đúng nếu quy tắc đánh số bảo đảm chuỗi tổ tiên có ID nhỏ hơn chuỗi con; bản VNOI gán ID theo thứ tự đệ quy nên có bất biến này. Cách trong bài so `depth[head]`, phụ thuộc trực tiếp vào hình dạng cây và không cần dựa vào thứ tự ID.
+
 ```go
 for head[u] != head[v] {
     if depth[head[u]] < depth[head[v]] { u, v = v, u }
@@ -44,7 +46,7 @@ if depth[u] > depth[v] { u, v = v, u }
 answer += chainRangeSum(u, v)
 ```
 
-Đây là lõi ghép query Go, không phải hàm độc lập. `head,depth,parent` đã được tính; `chainRangeSum(a,b)` nhận hai nút cùng chuỗi, với `a` không sâu hơn `b`, và hỏi tổng bao gồm hai đầu. `answer` khởi tạo 0; hai đầu query thuộc cùng cây. Việc chọn đầu sâu hơn bảo đảm không nhảy một phía qua phần giao chung với phía còn lại.
+Đây là lõi ghép query Go, không phải hàm độc lập. `head,depth,parent` đã được tính; `chainRangeSum(a,b)` nhận hai nút cùng chuỗi, với `a` không sâu hơn `b`, và hỏi tổng bao gồm hai đầu. `answer` khởi tạo 0; hai đầu query thuộc cùng cây. Kiểu của `answer` và segment tree phải chứa được tổng lớn nhất có thể, không chỉ từng giá trị nút riêng lẻ. Việc chọn đầu sâu hơn bảo đảm không nhảy một phía qua phần giao chung với phía còn lại.
 
 ## Theo đường 5 tới 2 qua ba đoạn
 
@@ -61,6 +63,8 @@ Mỗi query có `O(log n)` đoạn và mỗi đoạn `O(log n)`, cho `O(log² n)
 ## Đổi dữ liệu hoặc phép gộp cần đổi điều gì?
 
 Nếu trọng số ở cạnh, quy ước lưu cạnh cha–con tại vị trí nút con. Các đoạn tháo khỏi đầu chuỗi vẫn lấy nút đầu vì nó biểu diễn cạnh nhẹ nối lên cha mà đường đi cần dùng. Riêng đoạn cuối cùng chuỗi phải bỏ vị trí LCA, vì cạnh từ LCA tới cha không nằm trên đường. Query hai đầu trùng nhau vì thế cho tổng cạnh 0, trong khi tổng nút vẫn gồm giá trị nút ấy.
+
+Bài mẫu VNOI dùng cập nhật một nút và XOR các giá trị trên đường đi. Thay segment tree tổng bằng segment tree XOR: gộp hai đoạn bằng `^`, phần tử đơn vị là 0, và cập nhật điểm gán lá bằng giá trị mới. XOR có tính kết hợp và giao hoán, nên có thể gộp các đoạn chain theo thứ tự lấy được. Tính giao hoán là điều kiện thuận lợi của ví dụ này, không phải tính chất chung của mọi phép gộp trên đường.
 
 Muốn max thay tổng, thay phép cộng bằng max và khởi tạo bằng phần tử đơn vị phù hợp, chẳng hạn âm vô cực khi giá trị có thể âm. Khởi tạo 0 sẽ sai với một đường toàn giá trị âm. Min tương tự cần dương vô cực.
 

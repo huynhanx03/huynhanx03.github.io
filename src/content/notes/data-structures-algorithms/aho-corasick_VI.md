@@ -9,7 +9,7 @@ seriesOrder: 31
 tags: ["string", "trie", "aho-corasick", "failure-link"]
 description: "Gắn failure links vào trie để quét văn bản một lần và tìm các mẫu chồng lấn."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Trong văn bản `ushers`, ta cần tìm đồng thời `he`, `she`, `hers`. Khi đọc tới chữ e, vừa khớp she vừa khớp he. Nếu chỉ kiểm tra mẫu dài nhất đang đi theo, ta mất một kết quả đúng. Nếu chạy KMP riêng cho từng mẫu, lại phải quét văn bản nhiều lần khi từ điển có hàng nghìn mẫu.
@@ -55,8 +55,8 @@ func Scan(text string, next [][26]int, output [][]int, lengths []int,
     report func(patternID, start int)) {
     state := 0
     for i := 0; i < len(text); i++ {
+        if text[i] < 'a' || text[i] > 'z' { state = 0; continue }
         c := int(text[i] - 'a')
-        if c < 0 || c >= 26 { state = 0; continue }
         state = next[state][c]
         for _, id := range output[state] {
             report(id, i+1-lengths[id])
@@ -65,19 +65,21 @@ func Scan(text string, next [][26]int, output [][]int, lengths []int,
 }
 ```
 
-Hàm Go là phần scan **sau khi automaton đã xây**. next phải có đủ 26 transition ở mọi state, output[state] phải gồm cả kết quả qua failure, lengths ánh xạ ID sang độ dài mẫu; report là callback caller cung cấp. Nó không phải cả bộ dựng Aho–Corasick và không thể dùng một bảng cạnh trie còn để trống thay cho next đầy đủ.
+Hàm Go là phần scan **sau khi automaton đã xây**. next phải có đủ 26 transition ở mọi state, output[state] phải gồm cả kết quả qua failure, lengths phải có độ dài cho mọi ID trong output; report là callback caller cung cấp và phải khác nil. Nó không phải cả bộ dựng Aho–Corasick và không thể dùng một bảng cạnh trie còn để trống thay cho next đầy đủ. Nếu dùng lại automaton cho nhiều văn bản độc lập, đặt state về gốc trước mỗi văn bản; nếu không, kết quả có thể vô tình nối ký tự cuối văn bản trước với đầu văn bản sau.
 
 Mẫu ở đây chỉ chứa a..z. Văn bản ngoài alphabet đặt state về gốc; nghĩa là không mẫu hợp lệ nào được phép bắc qua ký tự ấy. Nếu muốn chữ hoa và chữ thường tương đương hoặc hỗ trợ tiếng Việt, phải chọn alphabet/chuẩn hóa trước, không chỉ sửa mỗi phép trừ 'a'. Report trả byte offset; với mẫu UTF-8 hoặc rune cần đổi cả bảng chuyển và length theo cùng đơn vị. Mẫu rỗng khớp tại mọi ranh giới nên phải có quy ước riêng trước khi dùng đoạn scan này.
 
 ## Vì sao quét không phụ thuộc số mẫu ở từng ký tự?
 
-Gọi L là tổng độ dài mẫu, n là độ dài văn bản. Trie có tối đa L+1 nút. Với alphabet σ và bảng chuyển đầy đủ, riêng việc dựng bảng chuyển/failure tốn O(Lσ), còn scan chuyển trạng thái tốn O(n). Nếu sao chép các danh sách output kế thừa như cách dùng trong hàm Scan, cần cộng thêm O(Q) thời gian và bộ nhớ, với Q là tổng số ID được lưu qua mọi danh sách output. Mỗi ID được sao chép đều cần một lần ghi; không thể bỏ chi phí ấy khỏi bước dựng. Output link tránh việc lưu lặp toàn bộ danh sách. Nếu xuất matches kết quả, thời gian scan là O(n+matches), với giả định callback report tốn O(1) cho mỗi kết quả; callback làm thêm việc phải được tính riêng.
+Gọi L là tổng độ dài mẫu, n là độ dài văn bản, N là số nút trie và σ là kích thước alphabet. Trie có N≤L+1 nút. Với bảng chuyển đầy đủ, bảng chiếm O(Nσ) bộ nhớ và điền bảng tốn O(Nσ) thời gian; trie, failure link và output link cần O(N) cấu trúc. Nếu sao chép các danh sách output kế thừa như cách dùng trong hàm Scan, cần cộng thêm O(Q) thời gian và bộ nhớ, với Q là tổng số ID được lưu qua mọi danh sách output. Mỗi ID được sao chép đều cần một lần ghi; không thể bỏ chi phí ấy khỏi bước dựng. Output link tránh việc lưu lặp toàn bộ danh sách. Nếu xuất z kết quả, scan tốn O(n+z), với giả định callback report tốn O(1) cho mỗi kết quả; callback làm thêm việc phải được tính riêng.
 
 Với cạnh thưa và lookup O(1) trung bình, mỗi bước đi cạnh tăng độ sâu nhiều nhất một, còn failure giảm độ sâu. Tổng số fallback trong scan bị chặn bởi tổng tăng độ sâu, nên vẫn có quét tuyến tính theo n cộng đầu ra trong bản chuẩn. Lookup kiểu cây có thể thêm log σ; sao chép output còn tạo chi phí bộ nhớ ngoài riêng bảng chuyển. Cận phải đi cùng biểu diễn, không chỉ tên thuật toán.
 
 ## Nếu cần đếm thay vì in mọi vị trí
 
-Có thể tăng visit[state] mỗi lần scan tới state. Sau đó duyệt các nút theo độ sâu giảm, cộng visit[v] vào visit[fail[v]]. Mỗi lần tới v cũng là một lần xuất hiện của các hậu tố trên failure path, nên sau cộng dồn số ở terminal là số lần mẫu ấy kết thúc. Cách này tránh xuất từng match khi chỉ cần thống kê, nhưng vẫn phải trả đủ số kết quả đếm theo các mẫu cần hỏi.
+Các failure link tạo thành một cây: cha của v là fail[v]. Mẫu kết thúc ở nút p khớp tại trạng thái v khi p nằm trên failure chain của v; tương đương p là tổ tiên của v trong cây này. Ví dụ với các mẫu a và ba, khi scan ba thì trạng thái cuối là ba; lần xuất hiện ấy được tính cho cả ba lẫn a vì fail[ba]=a.
+
+Có thể tăng visit[state] mỗi lần scan tới state. Sau đó duyệt các nút theo độ sâu giảm, cộng visit[v] vào visit[fail[v]]. Mỗi terminal nhận lượt thăm của mọi trạng thái có nó trên failure chain, nên giá trị cuối là số lần mẫu ấy kết thúc. Cách này tránh xuất từng match khi chỉ cần thống kê; nếu cần vị trí của từng match thì đầu ra vẫn tốn ít nhất O(z).
 
 Bản này là automaton tĩnh. Thêm mẫu có thể tạo một hậu tố-prefix dài hơn cho fail của nút cũ, nên không chỉ chèn nhánh mới là mọi link còn đúng. Thường xây lại khi từ điển đổi; xóa/cập nhật liên tục cần thiết kế động khác hoặc cách tổ chức nhiều automaton. Chọn Aho–Corasick khi có nhiều mẫu và cần chia sẻ một lượt quét, không chỉ vì một mẫu đơn lẻ có thể đặt trong trie.
 

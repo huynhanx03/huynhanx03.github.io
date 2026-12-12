@@ -8,8 +8,13 @@ series: "DSA Foundations"
 seriesOrder: 15
 tags: ["tree", "traversal", "dfs", "bfs", "go"]
 description: "Nodes, edges, height, depth-first traversal orders, and breadth-first layers."
+sources:
+  - title: "Binary Trees I — MIT 6.006, Spring 2020, Lecture 6"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/376714cc85c6c784d90eec9c575ec027_MIT6_006S20_lec6.pdf"
+  - title: "Binary Search Trees — CMU 15-122, Fall 2014, Recitation 12"
+    url: "https://www.cs.cmu.edu/afs/cs/academic/class/15122-n14/www/recitations/rec12/rec12.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Directories contain subdirectories, expressions contain subexpressions, and search trees divide keys into regions. Each can be processed by asking whether children are finished and when the parent should be handled. That timing determines the traversal order.

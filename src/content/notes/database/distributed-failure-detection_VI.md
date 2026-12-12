@@ -2,7 +2,7 @@
 title: "Failure detection: heartbeat, SWIM, phi và gossip"
 category: "Database"
 description: "Theo dõi cách hệ phân tán phát hiện process có thể đã dừng, và vì sao kết quả luôn gắn với giả định mạng."
-updated: 2026-10-18
+updated: 2026-10-27
 translationKey: "database/distributed-failure-detection"
 ---
 
@@ -12,15 +12,17 @@ Giả sử node A gửi ping tới B. Không có phản hồi sau một giây. T
 
 ## Completeness và accuracy
 
-Hai tiêu chí giúp mô tả failure detector:
+Một failure detector không nhìn trực tiếp vào “node đã chết chưa”; nó suy ra trạng thái từ các message và thời gian quan sát. Hai nhóm tiêu chí mô tả detector đang hứa điều gì:
 
-- **Completeness:** process bị lỗi cuối cùng được một số hoặc tất cả process không lỗi phát hiện.
-- **Accuracy:** detector nhận định đúng trạng thái lỗi. Báo một process còn sống là lỗi (**false positive**); không nhận ra process đã lỗi là bỏ sót (**false negative**). Completeness tập trung vào việc mọi process lỗi cuối cùng có bị phát hiện hay không, còn accuracy nhìn vào việc từng nhận định có đúng không.
-- **Efficiency:** detector phát hiện process lỗi nhanh đến mức nào. Trong ngữ cảnh này, efficiency nói về độ trễ phát hiện, không phải mức dùng CPU hay số message.
+| Tiêu chí | Câu hỏi | Cách hiểu |
+| --- | --- | --- |
+| **Completeness** | Process đã crash cuối cùng có bị phát hiện không? | Weak completeness yêu cầu ít nhất một process còn đúng nghi ngờ nó; strong completeness yêu cầu mọi process còn đúng cuối cùng đều nghi ngờ nó. |
+| **Accuracy** | Process còn đúng có bị nghi nhầm không? | Strict accuracy không cho phép nghi nhầm process còn đúng; eventual accuracy cho phép sai lúc đầu nhưng yêu cầu sai lầm dừng lại sau một thời điểm ổn định. |
+| **Efficiency** | Phát hiện mất bao lâu? | Ở đây là detection latency, không phải CPU hoặc số message. |
 
-Tùy thuật toán, completeness có thể mạnh hoặc yếu, và accuracy có thể cho phép sai tạm thời. Sách mô tả efficiency và accuracy như một tham số đánh đổi: giảm thời gian chờ giúp phát hiện nhanh hơn nhưng tăng nguy cơ kết luận sai; tăng độ chính xác thường đòi hỏi chờ lâu hơn. Trong mô hình bất đồng bộ, detector không thể vừa chính xác tuyệt đối vừa bảo đảm phát hiện trong một thời gian hữu hạn đã biết. Vì thông tin quan sát chỉ là message, thiết kế thực tế chọn mức đánh đổi phù hợp với hậu quả của từng hành động. “Suspect” vì vậy nên là trạng thái có thể đảo ngược; quyết định loại thành viên hoặc failover cần thêm điều kiện.
+Một **false positive** là nghi process còn đúng đã lỗi; một **false negative** là chưa phát hiện process đã lỗi. Trong mô hình bất đồng bộ thuần túy, message có thể trễ không giới hạn. Do đó detector không thể vừa hứa completeness mạnh, vừa hứa accuracy tuyệt đối cho mọi execution: một process chậm và một process đã crash có thể tạo ra cùng một chuỗi quan sát. Timeout nhanh đổi lấy detection latency thấp hơn và nhiều suspicion sai hơn; chờ lâu giảm một số false positive nhưng kéo dài failover.
 
-Đây là khác biệt giữa **liveness** và **safety**: liveness yêu cầu một việc cần xảy ra cuối cùng, như phát hiện node đã dừng để cụm tiếp tục; safety ngăn việc sai xảy ra, như loại nhầm node còn sống rồi cấp quyền ghi cho hai leader. Tăng tốc phát hiện thường giúp liveness nhưng tăng false positive, làm yếu safety. Trong asynchronous model, không thể vừa bảo đảm detector luôn chính xác vừa phát hiện trong một thời gian hữu hạn đã biết; một số giao thức vẫn tiến triển dù detector mắc vô hạn lỗi, miễn là các điều kiện khác của protocol thỏa mãn.
+“Suspect” nên là nhận định có thể đảo ngược. Liveness là hệ thống cuối cùng tiến triển; safety ngăn quyết định sai như loại nhầm node rồi cho hai leader cùng ghi. Một detector giúp đưa ra quyết định liveness, nhưng protocol phía sau phải bảo vệ safety. Một số protocol vẫn có thể tiến triển khi detector mắc lỗi vô hạn lần nếu các giả định khác của protocol được đáp ứng; điều đó không làm từng suspicion trở thành sự thật.
 
 ## Ping, heartbeat và timeout
 
@@ -32,30 +34,66 @@ Failure detector dựa trên deadline rất dễ triển khai: ghi thời điể
 
 ## Ping gián tiếp và heartbeat được ủy quyền
 
-Một lỗi có thể nằm trên đường A–B chứ không nằm ở B. SWIM xử lý bằng **indirect probe**. A thử ping B trực tiếp; nếu hết thời gian, A nhờ một số peer ngẫu nhiên C và D ping B hộ. Nếu một peer nhận được phản hồi, nó chuyển acknowledgment về A. Khi đó, đường trực tiếp A–B có vấn đề nhưng B vẫn có thể được cụm nhìn thấy qua đường khác.
+Một lỗi có thể nằm trên đường A–B chứ không nằm ở B. Trong SWIM, **indirect probe** kiểm tra thêm đường đi: A thử ping B trực tiếp; nếu timeout, A nhờ một số peer ngẫu nhiên C, D ping B hộ. Peer nào nhận được phản hồi sẽ chuyển ACK về A. B có thể không reachable trực tiếp từ A nhưng vẫn reachable qua C.
 
-Luồng đơn giản:
+Một vòng probe giản lược:
 
 1. A gửi `PING(B)`.
-2. Không nhận `ACK` đúng hạn, A gửi `PING_REQ(B)` cho một vài peer.
-3. C gửi ping tới B; nếu B trả lời, C báo kết quả cho A.
-4. Chỉ khi các probe gián tiếp cũng thất bại, A mới phát tán suspicion.
+2. Không nhận `ACK` trong deadline, A gửi `PING_REQ(B)` tới một vài peer.
+3. C thử `PING(B)`; nếu B trả lời, C chuyển ACK gián tiếp về A.
+4. Nếu các probe đều không thành công, A phát tán trạng thái `suspect(B)`, chứ chưa cần biến timeout đầu tiên thành membership removal.
+5. SWIM giữ khoảng suspicion để B có cơ hội phản bác. Nếu B còn sống, nó có thể gửi thông báo `alive` với incarnation number mới hơn; nếu không có phản bác trong thời hạn, membership protocol có thể đánh dấu B failed và lan truyền cập nhật.
 
-Việc thử qua peer tăng thêm message và một chút thời gian chờ, nhưng giúp phân biệt node không phản hồi với một link bị lỗi. Chọn nhiều peer hơn tăng cơ hội tìm được đường tốt, đồng thời tăng traffic. Đây là kiểm tra reachability theo nhiều đường, không phải phép đo chắc chắn process có khỏe về mọi mặt hay không.
+Đây là quan sát về reachability qua nhiều đường, không chứng minh process khỏe trong mọi mặt. Nhiều peer hơn tăng cơ hội tìm được đường tốt, nhưng cũng tăng message và thời gian chờ. SWIM còn dùng randomized probing để tránh mọi node phải liên tục broadcast heartbeat tới toàn nhóm.
+
+| Thời điểm | Detector ở A | Đường database/client |
+| --- | --- | --- |
+| `t=0` | A gửi ping; B đang chậm vì probe response nằm trong queue. | B vẫn đang xử lý một số thao tác database qua worker/đường xử lý khác. |
+| `t=1.5s` | Hết deadline, A chuyển B sang `suspect`. | Client khác vẫn có thể gửi UPDATE tới B và nhận COMMIT thành công qua đường riêng. |
+| Sau timeout | A nhờ C ping B; B trả lời C; C chuyển ACK về A. | Request của client không tự phụ thuộc vào kết luận cục bộ của A. |
+| Khi nhận ACK gián tiếp | A rút suspicion cục bộ hoặc chuyển B về reachable. | Nếu không có ACK gián tiếp, status có thể được gossip và B vẫn có thể phản bác bằng incarnation mới. |
+
+```mermaid
+sequenceDiagram
+    participant A as A · detector
+    participant B as B · database node
+    participant C as C · peer
+    participant U as Client khác
+    A->>B: PING(B)
+    Note over A,B: B đang chậm; probe response bị queue, đường client khác vẫn có thể chạy
+    Note over A: Deadline hết · trạng thái cục bộ = suspect
+    U->>B: UPDATE row
+    B-->>U: COMMIT thành công
+    A->>C: PING_REQ(B)
+    C->>B: PING(B)
+    B-->>C: ACK
+    C-->>A: ACK gián tiếp từ B
+    Note over A: Rút suspicion theo protocol; probe không quyết định commit của client
+```
+
+Ví dụ này cho thấy detector có thể nghi ngờ một node đang chậm trong khi một client khác vẫn ghi thành công. Nó không mâu thuẫn: detector chỉ quan sát probe và deadline của mình; database có thể còn đủ năng lực xử lý một số write qua worker hoặc đường xử lý khác.
 
 ## Phi-accrual: mức nghi ngờ thay cho một ngưỡng cứng
 
-Sách mô tả cách ước lượng bằng cửa sổ có kích thước cố định: giữ các khoảng đến heartbeat gần đây, tính trung bình và phương sai, rồi dùng phân phối giả định để ước tính xác suất heartbeat tiếp theo đã đến trong khoảng `t`. Từ xác suất đuôi đó tính φ; φ tăng khi khoảng im lặng hiện tại ngày càng hiếm theo mẫu. Đây là mô hình thống kê của detector, không phải xác suất thật rằng node đã crash. Nếu nhịp heartbeat có đuôi dài, thay đổi đột ngột hoặc không gần phân phối giả định, mẫu và ngưỡng cần được đánh giá lại.
+Timeout cố định nói: “quá 1.5 giây thì nghi ngờ”. Phi-accrual detector đưa ra **một mức suspicion liên tục**; ứng dụng tự chọn ngưỡng và hành động. Cách triển khai trong sách giữ cửa sổ có kích thước cố định của các khoảng giữa heartbeat, ước lượng mean/variance dưới một giả định phân phối (thường xấp xỉ normal), rồi hỏi: khoảng im lặng hiện tại dài đến mức nào so với những lần trước?
 
-Một deadline cố định nói “quá 1.5 giây là suspect”. Phi-accrual detector giữ cửa sổ các khoảng thời gian heartbeat gần đây, ước lượng phân phối thời gian đến, rồi tính mức độ bất ngờ của khoảng im lặng hiện tại. Một cách biểu diễn phổ biến là:
+Một cách biểu diễn phổ biến là:
 
 `φ(t) = -log10(P(T > t))`
 
-Trong đó `T` là thời gian giữa hai heartbeat, còn `t` là thời gian đã trôi qua kể từ heartbeat gần nhất. Nếu theo dữ liệu quan sát, 0.8 giây trễ xảy ra thường xuyên, điểm φ còn thấp; nếu 10 giây gần như chưa từng xảy ra, φ tăng. Ứng dụng chọn ngưỡng φ theo mức chấp nhận báo nhầm và độ trễ failover.
+Ở đây `T` là phân phối khoảng đến giữa các heartbeat, còn `t` là thời gian đã trôi qua từ heartbeat gần nhất. `P(T > t)` là xác suất đuôi: theo mẫu, heartbeat tiếp theo còn chưa đến sau thời gian `t`. Xác suất càng nhỏ thì φ càng cao. φ **không phải xác suất thật rằng process đã crash**; nó là thang đo mức độ bất thường của im lặng theo mô hình và dữ liệu detector quan sát.
 
-Ta có thể xem cơ chế thành ba phần: **monitoring** thu thập thời điểm; **interpretation** tính suspicion; **action** phản ứng khi điểm vượt ngưỡng. Tách ba phần này cho phép cùng một tín hiệu được dùng khác nhau: dashboard có thể cảnh báo ở ngưỡng thấp, trong khi loại node khỏi quorum cần ngưỡng và điều kiện chặt hơn.
+Ví dụ minh họa, giả sử khoảng heartbeat gần normal với mean 0.5 giây và độ lệch chuẩn 0.1 giây. Đây là số giả định để hiểu công thức, không phải cấu hình khuyên dùng:
 
-Điểm φ không phải xác suất crash được đảm bảo chính xác. Nó là mức bất thường theo mô hình và mẫu heartbeat đã thu thập. Nếu workload đổi đột ngột, cửa sổ quá ngắn hoặc phân phối giả định không hợp lý, kết quả có thể lệch. Phi giúp biểu diễn mức nghi ngờ liên tục; nó không loại bỏ bất định của mạng.
+| Im lặng hiện tại `t` | Độ lệch so với mean | `P(T > t)` xấp xỉ | `φ(t)` xấp xỉ |
+| ---: | ---: | ---: | ---: |
+| 0.5 s | 0σ | 0.5 | 0.30 |
+| 0.8 s | 3σ | 0.00135 | 2.87 |
+| 0.9 s | 4σ | 0.000032 | 4.50 |
+
+Nếu ứng dụng chọn ngưỡng φ=4, mẫu giả định này chỉ cho thấy vì sao 0.9 giây im lặng đáng ngờ hơn 0.5 giây; nó **không chứng minh** process chết. Nếu delay có đuôi dài, workload đổi đột ngột, cửa sổ quá ngắn hoặc phân phối không giống dữ liệu, phép ước lượng có thể sai. Ngưỡng lớn thường giảm báo nhầm nhưng làm phản ứng chậm hơn.
+
+Có thể tách thành ba phần: **monitoring** thu thập heartbeat/response times; **interpretation** tạo mức suspicion; **action** quyết định cảnh báo, giảm tải hay bắt đầu protocol phục hồi. Cùng một φ có thể phù hợp cho dashboard nhưng chưa đủ điều kiện loại node khỏi quorum. Tách phần diễn giải khỏi đo đạc giúp policy phản ánh hậu quả của từng hành động.
 
 ## Heartbeat không dùng timeout
 
@@ -69,13 +107,15 @@ Ví dụ, A không gửi trực tiếp được tới C nhưng cả A–B và B�
 
 ## Gossip: nhiều góc nhìn cùng đóng góp
 
-Trong mô hình sách trình bày, mỗi node trao đổi với một peer ngẫu nhiên theo chu kỳ; mức trao đổi tối đa được chặn và tăng không quá tuyến tính theo số thành viên. Cách đó rẻ hơn broadcast cả bảng cho toàn cụm ở mọi vòng, nhưng khi cụm lớn thì tổng traffic nền vẫn tăng theo quy mô và trạng thái hội tụ chậm hơn một lần broadcast.
+SWIM tách hai công việc vốn hay bị gộp: **phát hiện** process không phản hồi và **lan truyền** thay đổi membership. Detector dùng randomized probing; trạng thái `suspect`, `alive` hoặc `failed` được piggyback lên ping/ACK rồi lan kiểu infection/gossip. SWIM chủ ý cho phép membership list ở các node chưa giống nhau tại cùng một thời điểm; đó là membership weakly consistent.
 
-Trong gossip failure detection, mỗi thành viên giữ bảng trạng thái như heartbeat counter và thời điểm cập nhật cuối. Theo chu kỳ, node tăng counter của mình, gửi một phần bảng cho peer ngẫu nhiên, rồi hợp nhất thông tin nhận được. Nếu B không tăng counter lâu hơn ngưỡng, các node dần đánh dấu B là suspect hoặc failed.
+Trong mô hình sách trình bày, mỗi node trao đổi trạng thái với peer ngẫu nhiên theo chu kỳ. Mức trao đổi bị chặn để không phải gửi cả bảng tới toàn cụm ở mọi vòng. Đổi lại, cập nhật không xuất hiện cùng lúc ở mọi nơi, cần thời gian để hội tụ và tạo traffic nền. Kết quả cụ thể phụ thuộc kích thước nhóm, chu kỳ, số peer được probe, giới hạn gossip, packet loss và cách xử lý suspicion; con số tải hay detection time của paper không phải bảo đảm giống nhau ở mọi cấu hình.
 
-Giả sử A không liên lạc được với C nhưng B vẫn nhận heartbeat từ C. B có thể lan trạng thái mới của C sang A. A vì vậy không kết luận C chết chỉ từ link A–C. Thông tin hội tụ dần, nên hai node có thể tạm thời có membership view khác nhau. Incarnation number hoặc sequence number giúp nhận biết báo cáo mới hơn và để node còn sống phản bác thông tin cũ.
+Mỗi node giữ bảng trạng thái như heartbeat/incarnation counter và thời điểm cập nhật cuối. Theo chu kỳ, node tăng counter của mình, chọn peer để trao đổi một phần bảng và hợp nhất state nhận được. Nếu counter của B không tiến triển theo timeout policy, các node có thể dần đánh dấu B suspect; một thông tin mới hơn có thể bác bỏ báo cáo cũ.
 
-Gossip giới hạn số peer mỗi vòng nên tránh broadcast toàn cụm ở mọi nhịp. Đổi lại, cập nhật không xuất hiện cùng lúc ở mọi nơi; cần thời gian để hội tụ và thêm traffic nền. Correlated congestion cũng có thể làm nhiều heartbeat cùng trễ, khiến một loạt node bị nghi đồng thời.
+Giả sử A không liên lạc được trực tiếp với C nhưng B vẫn nhận heartbeat của C. B có thể lan state mới của C sang A. A không nên kết luận C đã chết chỉ từ link A–C. Incarnation number hoặc sequence number giúp nhận ra báo cáo cũ và cho process còn sống cơ hội refute suspicion. Tuy vậy, các peer có thể tạm thời giữ view khác nhau; gossip là cách dissemination, không phải một quyết định đồng thuận tức thời.
+
+Gossip tránh broadcast toàn cụm ở mọi nhịp nhưng không miễn phí: cập nhật hội tụ dần và mạng tải cao có thể làm nhiều heartbeat trễ cùng lúc. Paper gốc SWIM tách failure detection khỏi dissemination membership và mô tả membership weakly consistent; đừng diễn giải tốc độ hội tụ trong một thí nghiệm thành bảo đảm bền vững cho mọi cluster.
 
 ## Lan truyền lỗi bằng sự im lặng: FUSE
 
@@ -83,20 +123,24 @@ Một thiết kế khác trong sách là FUSE. Thay vì gửi thông báo lỗi 
 
 Cách làm này biến lỗi riêng lẻ thành tín hiệu nhóm mà các thành viên cuối cùng có thể cùng quan sát, kể cả khi thông báo trực tiếp khó đi qua một partition. Nhưng một link hỏng cũng có thể khởi phát phản ứng dây chuyền như thể cả nhóm có vấn đề. “Tất cả cùng biết” có giá phải trả là nhiều thành viên có thể bị loại khỏi dịch vụ. Nó chỉ hợp khi ứng dụng định nghĩa group failure theo đúng cách đó và chấp nhận đánh đổi khả dụng.
 
-## Dùng suspicion đúng cách
+## Detector output không phải authoritative membership
 
-Các thuật toán trong chương giả định process không cố ý gửi thông tin giả về mình hoặc neighbor; chúng không phải detector chống Byzantine. Nếu node có thể nói dối có chủ đích, một heartbeat hợp lệ về hình thức không đủ để xác nhận state hoặc danh tính của nó.
+Failure detector thường trả về quan sát cục bộ: `alive`, mức φ, hoặc `suspect(B)` theo góc nhìn của node A. Một peer khác có thể chưa thấy cùng điều đó. SWIM gossip giúp dissemination và eventual convergence theo giả định của protocol, nhưng membership list của SWIM vẫn weakly consistent; nó không tự biến thành một voter configuration thống nhất cho consensus.
 
-Một hệ thống thường cần tách các trạng thái `alive`, `suspect`, `dead/removed` thay vì biến một timeout thành xóa thành viên ngay. Khi suspicion xuất hiện, có thể thu thập probe gián tiếp hoặc chờ gossip phản bác. Nếu sau đó cần thay leader, dùng term/epoch mới và yêu cầu nơi nhận ghi kiểm tra token. Như vậy node cũ dù chỉ bị cô lập cũng không thể tiếp tục ghi với quyền hết hạn.
+Với database dùng membership để quyết định quorum, thay đổi tập voter phải đi qua protocol cấu hình riêng có quy tắc commit và chuyển đổi an toàn. Detector có thể gợi ý “hãy bắt đầu xem xét B”, nhưng không nên tự loại B khỏi quorum hoặc tự cấp quyền ghi cho node khác. Consensus/replicated-log protocol quyết định entry nào commit; nơi nhận ghi cần kiểm tra term/epoch hoặc fencing token nếu node cũ còn có thể gửi request.
 
-Hãy quan sát ít nhất thời gian heartbeat, timeout/phi, tỷ lệ suspicion bị bác bỏ, độ trễ hội tụ membership, số lần đổi leader và thời gian failover. Chỉ nhìn số node “up” sẽ che mất trường hợp cụm đang flapping do mạng chậm.
+Các thuật toán trong chương giả định process không cố ý nói dối về mình hoặc neighbor; chúng không phải detector chống Byzantine. Tách `alive`, `suspect`, `failed` cũng giúp tránh biến một timeout thành xóa member ngay. Trong SWIM, node có thể refute suspicion bằng incarnation number mới hơn; nếu state cũ còn bị gossip, protocol cần phiên bản mới để state hợp nhất theo quy tắc rõ ràng.
+
+Hãy quan sát heartbeat intervals, timeout/φ, số suspicion bị bác bỏ, thời gian dissemination membership, số lần thay leader và thời gian failover. Chỉ nhìn số node “up” sẽ che mất trường hợp các detector bất đồng hoặc cluster flapping do mạng chậm.
+
+*Database Internals*, Ch.9 PDF pp.314–326, giải thích failure detectors, ping/heartbeat, timeout-free counters, outsourced heartbeat/SWIM, φ-accrual, gossip và FUSE. Xem thêm [paper SWIM gốc](https://www.cs.cornell.edu/projects/Quicksilver/public_pdfs/SWIM.pdf) và [paper φ-accrual](https://dspace.jaist.ac.jp/dspace/bitstream/10119/4784/1/IS-RR-2004-010.pdf).
 
 ## Tự kiểm tra
 
-**A ping timeout có đủ để loại B khỏi cluster không?** Chưa. Nó cho biết A chưa nhận phản hồi đúng hạn. Thử gián tiếp hoặc thông tin từ peer có thể làm rõ reachability; quyền loại thành viên còn tùy giao thức.
+**A timeout đủ để kết luận process đã crash chưa?** Chưa. Trong mạng bất đồng bộ, process sống nhưng chậm có thể tạo cùng quan sát như process đã dừng.
 
-**Nếu tăng ngưỡng φ, điều gì thường đổi?** Báo nhầm có thể giảm vì hệ thống chờ lâu hơn trước khi suspicion cao, nhưng crash được phản ứng chậm hơn.
+**Bị suspect có đồng nghĩa bị loại khỏi voter set không?** Không. Detector đưa ra quan sát cục bộ; membership dissemination có thể weakly consistent, còn thay đổi voter set cần protocol cấu hình có quy tắc an toàn.
 
-**Vì sao gossip có thể cứu một node khỏi nghi ngờ sai?** Một peer khác có thể quan sát heartbeat mới của node đó và lan thông tin mới hơn qua đường mạng khác.
+**Nếu tăng ngưỡng φ, điều gì thường đổi?** Detector đợi khoảng im lặng dài hơn trước khi phát mức nghi ngờ cao; điều này thường giảm báo nhầm nhưng làm phản ứng crash chậm.
 
-*Database Internals*, chương 9. Các phần timeout-free, outsourced heartbeat, phi-accrual, gossip và FUSE được giải thích theo giả định của từng cơ chế; các ví dụ trên dùng để so sánh cách quan sát và cách lan truyền suspicion.
+**Vì sao client vẫn có thể ghi thành công khi một detector suspect node đó?** Detector có thể quan sát một đường mạng chậm trong khi đường client/database khác vẫn hoạt động. Suspicion không tự hủy transaction hay chứng minh node không thể phục vụ write.

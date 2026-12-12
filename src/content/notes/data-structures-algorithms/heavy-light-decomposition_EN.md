@@ -9,7 +9,7 @@ seriesOrder: 24
 tags: ["tree", "heavy-light-decomposition", "path-query", "segment-tree"]
 description: "Split a tree into heavy chains so a path becomes a small number of range queries."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-29
 ---
 
 A segment tree handles a contiguous array range, while a tree path may ascend one branch and descend another. Finding each query path with DFS still visits many vertices. Heavy-Light Decomposition (HLD) partitions the tree so every path consists of only a few array segments.
@@ -34,17 +34,19 @@ A single shared array with consecutive chain numbering is another implementation
 
 While `head[u]!=head[v]`, choose the endpoint whose chain head is deeper. Its head-to-endpoint segment lies wholly on the remaining query path. Query it, then jump to the head's parent, crossing one light edge. Once endpoints share a chain, query their intervening range.
 
+Some implementations find the LCA by comparing `ChainID` instead of chain-head depth. That is correct only if the numbering guarantees an ancestor chain has a smaller ID than its descendant; VNOI's traversal order establishes this invariant. This article compares `depth[head]`, which depends directly on the tree and does not rely on ID ordering.
+
 ```go
 for head[u] != head[v] {
     if depth[head[u]] < depth[head[v]] { u, v = v, u }
-    answer += chainRangeSum(head[u], u) // hai nút cùng chuỗi
+    answer += chainRangeSum(head[u], u) // both vertices are in the same chain
     u = parent[head[u]]
 }
 if depth[u] > depth[v] { u, v = v, u }
 answer += chainRangeSum(u, v)
 ```
 
-This is a Go query-combination core, not a standalone function. `head,depth,parent` are precomputed; `chainRangeSum(a,b)` accepts vertices in one chain with `a` no deeper than `b`, including both endpoints. Initialize `answer` to 0 and require both query vertices in the same tree. Choosing the deeper head avoids jumping past the region shared with the other endpoint.
+This is a Go query-combination core, not a standalone function. `head,depth,parent` are precomputed; `chainRangeSum(a,b)` accepts vertices in one chain with `a` no deeper than `b`, including both endpoints. Initialize `answer` to 0 and require both query vertices in the same tree. The types used by `answer` and the segment trees must hold the largest possible path sum, not just an individual vertex value. Choosing the deeper head avoids jumping past the region shared with the other endpoint.
 
 ## Follow the path from 5 to 2 through three segments
 
@@ -61,6 +63,8 @@ There are `O(log n)` segments at `O(log n)` each, giving `O(log² n)` per query.
 ## Changing values or combination changes the contract
 
 For edge weights, store each parent–child edge at the child position. Segments removed from chain heads include the head because it represents the light edge to its parent that the path uses. Only the final same-chain segment excludes the LCA position: its edge to its parent is not on the path. Equal-endpoint queries then have edge sum 0, whereas vertex sums include that vertex's value.
+
+VNOI's sample problem uses point assignment and path XOR. Replace the sum segment tree with an XOR segment tree: combine ranges with `^`, use 0 as the identity, and assign the leaf the new value on a point update. XOR is associative and commutative, so chain pieces may be combined in the order they are collected. That commutativity is convenient for this example; it is not shared by every path operation.
 
 For maximum, replace addition with max and initialize with a suitable identity, such as negative infinity if values can be negative. Zero would be wrong on an all-negative path. Minimum analogously needs positive infinity.
 

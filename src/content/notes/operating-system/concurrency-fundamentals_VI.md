@@ -3,7 +3,7 @@ title: "Concurrency: nhiều luồng cùng tiến triển"
 category: "Operating System"
 tags: ["concurrency", "thread", "race condition"]
 description: "Phân biệt concurrency với parallelism và hiểu vì sao xen kẽ thực thi làm lộ lỗi trên trạng thái dùng chung."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/concurrency-fundamentals"
 ---
 
@@ -13,7 +13,9 @@ Một chương trình có thể xử lý nhiều việc bằng cách để các 
 
 **Concurrency** là cách tổ chức nhiều công việc có thể tiến triển trong các khoảng thời gian chồng lấp. **Parallelism** là thực hiện nhiều công việc đồng thời trên các tài nguyên tính toán khác nhau. Một chương trình concurrent có thể chạy trên một lõi; chương trình parallel cần phần cứng thực thi song song.
 
-Concurrency hữu ích để tách công việc độc lập, giữ giao diện phản hồi trong khi chờ I/O, hoặc phục vụ nhiều request. Nó cũng tạo overhead: chuyển ngữ cảnh, đồng bộ, giao tiếp và tranh chấp cache.
+Có hai lý do thường gặp để dùng nhiều thread. Với phép tính trên mảng lớn, ta có thể chia các đoạn độc lập cho nhiều thread để chạy trên nhiều lõi; cách này chỉ có lợi khi phần tính toán đủ song song và không bị giới hạn bởi memory bandwidth hay chi phí chia/gộp việc. Với tác vụ chờ network, disk hoặc page fault, thread đang chờ có thể block để scheduler chạy thread khác; việc đó chồng lấp thời gian chờ với công việc khác chứ không làm thiết bị I/O phản hồi nhanh hơn.
+
+Process cũng có thể chạy công việc song song hoặc chồng lấp I/O. Thread tiện khi các worker cần chia sẻ dữ liệu trong cùng address space, nhưng chính vùng nhớ dùng chung tạo thêm trách nhiệm đồng bộ. Nếu các tác vụ cần cách ly và ít trao đổi dữ liệu, process có thể là lựa chọn rõ ràng hơn. Dù dùng process hay thread, chuyển ngữ cảnh, đồng bộ, giao tiếp và tranh chấp cache vẫn có chi phí.
 
 ## Interleaving làm thay đổi kết quả
 
@@ -27,6 +29,25 @@ Thread B: ghi 1
 ```
 
 Kết quả cuối là 1 thay vì 2. Lỗi này là **race condition**: kết quả phụ thuộc vào thứ tự các thao tác đồng thời. **Data race** xảy ra khi nhiều luồng truy cập cùng một vị trí bộ nhớ đồng thời, có ít nhất một thao tác ghi, mà không được đồng bộ theo mô hình bộ nhớ của ngôn ngữ. Hai thuật ngữ liên quan nhưng không hoàn toàn đồng nghĩa.
+
+Trace trên minh họa một lịch chạy gây lost update; nó không dự đoán đầy đủ hành vi của chương trình C đang có data race. Theo C11, hai thao tác xung đột không atomic giữa các thread mà không có quan hệ happens-before tạo data race và dẫn tới undefined behavior. `volatile` cũng không biến `count++` thành atomic; ví dụ OSTEP dùng `volatile int` để phục vụ minh họa nhưng không phải mẫu code đồng bộ đúng theo chuẩn C. Dùng mutex hoặc atomic operation theo đúng mục tiêu của chương trình.
+
+### Theo dấu lost update trong Figure 26.7
+
+Sách cho thấy lỗi ngay ở các lệnh máy. Giả sử `counter=50`; mỗi thread nạp giá trị vào thanh ghi `eax`, cộng 1 trong thanh ghi rồi ghi ngược ra bộ nhớ:
+
+```text
+T1: mov counter, %eax     // eax=50; memory=50
+T1: add $1, %eax          // eax=51; memory=50
+                           // interrupt: kernel saves T1's registers
+T2: mov counter, %eax     // eax=50; memory=50
+T2: add $1, %eax          // eax=51; memory=50
+T2: mov %eax, counter     // eax=51; memory=51
+                           // interrupt: kernel restores T1's eax=51
+T1: mov %eax, counter     // eax=51; memory=51
+```
+
+Hai lần tăng lẽ ra đưa `counter` lên 52, nhưng kết quả là 51. Bước cộng của T1 chưa cập nhật bộ nhớ; nó chỉ đổi thanh ghi của T1. Khi T1 bị ngắt, kernel lưu thanh ghi để T1 có thể tiếp tục sau này. T2 đọc cùng giá trị cũ 50 và ghi 51; T1 trở lại với bản 51 đã giữ trong thanh ghi rồi ghi đè 51 thêm lần nữa. Địa chỉ và lệnh cụ thể trong hình là ví dụ x86 của sách; invariant cần bảo vệ—mỗi lần tăng phải được tính dựa trên giá trị mới nhất—không phụ thuộc ISA.
 
 ## Critical section và atomicity
 
@@ -88,3 +109,10 @@ Khi cần, ưu tiên mẫu đã quen thuộc như lock quanh invariant hoặc pr
 ## Đọc tiếp
 
 Để tạo và phối hợp thread, trước hết xem [Thread API](/vi/notes/operating-system/thread-lifecycle-api/), rồi học cách bảo vệ critical section bằng lock.
+
+## Nguồn đối chiếu
+
+- *Operating Systems: Three Easy Pieces*, chương 2, “Concurrency” (trang chương 6–8; PDF trang 29–31), trình bày `counter++` như các bước load/add/store và cho thấy một lịch chạy bị mất cập nhật.
+- *Operating Systems: Three Easy Pieces*, chương 26, §§26.2–26.6 (PDF được cung cấp trang 288–295), phân tích shared counter, race, critical section, atomicity, chờ/đánh thức và vì sao kernel cũng cần đồng bộ.
+- [OSTEP 1.10, Chapter 26: Concurrency—An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf), phần “Why Use Threads”, bổ sung hai động lực: parallelism và chồng lấp I/O.
+- [WG14 N1570, C11 committee draft, §5.1.2.4](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf): data race và undefined behavior đối với thao tác xung đột không atomic thiếu happens-before.

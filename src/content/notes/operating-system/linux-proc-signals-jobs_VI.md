@@ -34,3 +34,7 @@ Ctrl-Z gửi SIGTSTP cho foreground job; `bg` tiếp tục background, `fg` đư
 ## Đọc tiếp
 
 Service manager như systemd theo dõi process group/cgroup và khởi động lại theo policy.
+
+## Nguồn đối chiếu
+
+- *Operating Systems: Three Easy Pieces*, chương 5 §5.5 (PDF được cung cấp trang 65), giới thiệu `kill`, signal, `ps` và `top`; phần thực hành về shell job control được đối chiếu với hành vi hệ thống hiện tại trong các tài liệu riêng.

@@ -9,7 +9,7 @@ seriesOrder: 14
 tags: ["floyd-warshall", "all-pairs-shortest-path", "dynamic-programming"]
 description: "Một DP ba vòng với bất biến rõ ràng, xử lý vô cực và chu trình âm."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Khi câu hỏi là khoảng cách giữa mọi cặp thành phố, chạy một nguồn chỉ trả lời được một hàng của bảng. Floyd–Warshall trực tiếp xây bảng mọi cặp bằng một DP theo tập đỉnh trung gian được phép sử dụng. Thuật toán dùng `O(V³)` thời gian và `O(V²)` bộ nhớ, nên phù hợp đồ thị nhỏ hoặc vừa; với đồ thị thưa rất lớn, nhiều lần chạy thuật toán một nguồn có thể hợp hơn tùy trọng số.
@@ -66,6 +66,52 @@ Sau quá trình, đường chéo `dist[k][k]<0` chứng tỏ có một đường
 
 Ví dụ các cạnh `0→1(1),1→2(-2),2→1(1)` tạo chu trình âm giữa 1 và 2; thêm `2→3(1)`. Các đường từ 0 đến 1,2,3 bị ảnh hưởng. Đỉnh 4 cô lập vẫn có khoảng cách từ nó tới chính nó bằng 0 và không tới được các đỉnh khác. Muốn trả khoảng cách, cần đánh dấu các cặp đi qua được một `k` có đường chéo âm; muốn chỉ phát hiện chu trình âm bất kỳ, kiểm tra đường chéo đã đủ.
 
+Sau khi chạy Floyd–Warshall, đánh dấu cặp `(i,j)` khi tồn tại đỉnh `k` thỏa cả ba điều: `dist[k][k]<0`, `i` tới được `k`, và `k` tới được `j`. Đoạn Go sau giả sử `inf` là sentinel của ma trận và mọi phép cộng khoảng cách hữu hạn đã được bảo đảm không tràn:
+
+```go
+func MarkUnbounded(dist [][]int64, inf int64) [][]bool {
+	n := len(dist)
+	affected := make([][]bool, n)
+	for i := range affected {
+		affected[i] = make([]bool, n)
+	}
+
+	for k := 0; k < n; k++ {
+		if dist[k][k] >= 0 {
+			continue
+		}
+		for i := 0; i < n; i++ {
+			if dist[i][k] == inf {
+				continue
+			}
+			for j := 0; j < n; j++ {
+				if dist[k][j] != inf {
+					affected[i][j] = true
+				}
+			}
+		}
+	}
+	return affected
+}
+```
+
+Trong ví dụ trên, ma trận phân loại sau bước đánh dấu là:
+
+| Từ / đến | 0 | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `0` | `−∞` | `−∞` | `−∞` | `∞` |
+| 1 | `∞` | `−∞` | `−∞` | `−∞` | `∞` |
+| 2 | `∞` | `−∞` | `−∞` | `−∞` | `∞` |
+| 3 | `∞` | `∞` | `∞` | `0` | `∞` |
+| 4 | `∞` | `∞` | `∞` | `∞` | `0` |
+
+Ở đây `−∞` nghĩa là không có giá trị nhỏ nhất hữu hạn; `∞` nghĩa là không có đường đi. Cặp 0→0 vẫn hữu hạn vì không có đường từ chu trình quay về 0. Các cặp xuất phát từ 3 cũng không bị ảnh hưởng vì 3 không tới được chu trình. Việc đánh dấu tốn tối đa `O(V³)` thời gian và `O(V²)` bộ nhớ, không đổi bậc chi phí của thuật toán.
+
 **Tự thử:** sau lượt `k=1` của ma trận ba đỉnh, ô nào thay đổi? Vì sao `inf+(-1)` nguy hiểm? Trong ví dụ có đỉnh 4 cô lập, khoảng cách `4→4` là gì?
 
 **Giải thích:** chỉ `(0,2)` từ 5 thành 2. Sentinel có thể bị biến thành số nhỏ hơn chính nó và bị nhận sai là đường tới được; số máy còn có thể tràn. `4→4` vẫn bằng 0 vì không có đường tới chu trình âm và quay lại. Cần phân biệt không tới được, hữu hạn và không bị chặn dưới trong hợp đồng đầu ra.
+
+## Nguồn tham khảo
+
+- MIT OpenCourseWare, [6.006 Spring 2020, Lecture 17: Dynamic Programming, Part 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/665523227a175e9e9ce26ea8d3e5b51c_MIT6_006S20_lec17.pdf): định nghĩa bài toán con Floyd–Warshall, recurrence theo đỉnh trung gian, thứ tự tính, khởi tạo và cận `O(V³)`.
+- Quy tắc phân loại `−∞` trong bài này được suy ra từ định nghĩa chu trình âm và hai quan hệ khả đạt ở hai phía; nó không phải output hữu hạn mà Floyd–Warshall tự trả về.

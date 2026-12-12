@@ -9,12 +9,14 @@ seriesOrder: 5
 tags: ["branch-and-bound", "optimization", "knapsack", "pruning"]
 description: "Distinguish feasible-branch pruning from optimization pruning, and derive a safe knapsack upper bound."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 We have found a feasible knapsack solution worth 12. Even an optimistic bound for the branch that excludes the first item is only 11. We can stop exploring that branch despite its containing feasible packings. This extends backtracking into branch and bound.
 
 Backtracking rejects branches without feasible solutions. Branch and bound also rejects those unable to improve the best known feasible solution, the **incumbent**. Maximization needs an upper bound for **every** completion of the current state. It may overestimate and miss pruning opportunities, but must never underestimate the branch optimum.
+
+The objective determines the bound's direction. Maximization needs an **upper bound**, since no completion can exceed it; minimization needs a **lower bound**, since no completion can fall below it. If one optimum is enough, a branch whose bound equals the incumbent cannot improve it. To enumerate every optimum, keep branches that may tie the incumbent.
 
 ## Relax constraints to obtain an upper bound
 
@@ -31,6 +33,16 @@ Let W=5 and items (weight,value) be (3,8),(3,7),(2,4), with ratios 8/3, 7/3, and
 Once the incumbent is 12, consider the branch that skips item one. Items two and three exactly fill capacity and yield 11; the branch bound is 11. Since `11≤12`, no solution in this branch can improve the incumbent, so it can be pruned. This order shows a valid search decision: first find a value-12 solution, then use the bound to eliminate the remaining branch.
 
 Using ≤ targets one optimal value or solution. Listing **all** optimal solutions cannot discard equality, because a tied branch may contain another optimum.
+
+## Reverse the objective: a lower bound for coin count
+
+VNOI illustrates branch and bound with positive denominations that may be reused: make exactly `S` using as few notes as possible. A completed sum of `S` gives a feasible incumbent. If the current sum is still below `S`, every completion needs at least one more note, so `notes already chosen + 1` is a lower bound on every solution in the branch. It may be optimistic when the remaining amount needs several notes.
+
+Let the denominations be `[10,20,50]`, `S=100`, and suppose a four-note solution `[10,20,20,50]` is already the incumbent. At the prefix `[10,20,20]`, the sum is 50 after three notes. At least one more is needed, so the lower bound is four: this branch cannot **improve** the incumbent. Prune it when one optimum is enough; keep it when enumerating every optimum because it may complete to another four-note solution. At prefix `[10,10,10,10]`, the sum is 40 and the lower bound is five, greater than the incumbent four. It cannot yield another four-note optimum, so it can be pruned even when enumerating all optima.
+
+VNOI's code uses a weaker count bound: while the sum is short, it recurses only if the current note count is below the incumbent's count. Since a positive denomination must still be added, the `chosen notes + 1` bound above is tighter and can identify more branches to prune. The source keeps denomination indices nondecreasing so each reusable combination has one generation order. Both the overshoot cut and the need-for-another-note argument rely on positive denominations; zero or negative values change those guarantees.
+
+This example shows that branch and bound is not tied to knapsack or maximization. It needs a feasible incumbent and a provable bound on every completion of the current state.
 
 ```note-visualization
 {"id":"knapsack-branch-bound","preset":"normal"}
@@ -66,3 +78,5 @@ Floating point introduces correctness risk: a true bound 12.0001 rounded to twel
 **1.** What is the root bound? **2.** A branch contains twelve but its bound says ten while incumbent is eleven: what happens? **3.** What does a valid but huge bound change?
 
 **Explanation:** The root bound is `8+14/3=12⅔`: take item one fully, then 2/3 of item two in the relaxed problem. The invalid bound ten discards the optimal branch and can incorrectly report eleven, a correctness failure rather than merely poorer search. A high valid bound remains safe but prunes little, potentially exploring almost everything. Establish optimism before measuring saved work.
+
+*Further reading: [VNOI Wiki — Recursion and Backtracking](https://github.com/VNOI-Admin/vnoi_wiki/blob/master/algo/basic/backtracking.md) gives a minimum-note branch-and-bound example; this note extends it to contrast a minimization lower bound with the knapsack upper bound.*

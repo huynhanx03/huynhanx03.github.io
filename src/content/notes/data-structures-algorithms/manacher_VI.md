@@ -9,7 +9,7 @@ seriesOrder: 30
 tags: ["string", "palindrome", "manacher"]
 description: "Dùng tính đối xứng của đoạn lớn nhất hiện có để tránh mở rộng lại từng tâm."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Với chuỗi toàn chữ a, mở rộng quanh một tâm có thể đi gần tới hai đầu. Lặp lại từ tâm kế bên sẽ so lại phần lớn những cặp vừa biết. Tổng công việc có thể O(n²), dù câu hỏi chỉ là palindrome dài nhất ở mỗi tâm.
@@ -102,4 +102,4 @@ Palindrome dài nhất có độ dài lớn nhất trong `2odd[i]−1` và `2eve
 
 ## Tài liệu
 
-[Manacher — A New Linear-Time “On-Line” Algorithm for Finding the Smallest Initial Palindrome of a String](https://dl.acm.org/doi/10.1145/321892.321896) là công trình gốc về palindrome tuyến tính; [VNOI — Manacher](https://wiki.vnoi.info/algo/string/manacher) có cách trình bày phục vụ luyện thuật toán.
+[Manacher — A New Linear-Time “On-Line” Algorithm for Finding the Smallest Initial Palindrome of a String](https://dl.acm.org/doi/10.1145/321892.321896) là công trình gốc; [Algorithms: translations and community additions, §14.2](https://algmyr.se/upload/e-maxx.pdf) trình bày hai bảng bán kính odd/even và lập luận biên phải; [VNOI — Manacher](https://wiki.vnoi.info/algo/string/manacher) có cách trình bày phục vụ luyện thuật toán.

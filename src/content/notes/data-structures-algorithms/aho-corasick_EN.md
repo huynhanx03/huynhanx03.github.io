@@ -9,7 +9,7 @@ seriesOrder: 31
 tags: ["string", "trie", "aho-corasick", "failure-link"]
 description: "Add failure links to a trie to scan text once and report overlapping patterns."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In `ushers`, search simultaneously for `he`, `she`, and `hers`. Reading e completes both she and he. Reporting only the longest current pattern loses a valid match; running KMP separately for thousands of patterns instead rescans the text repeatedly.
@@ -55,8 +55,8 @@ func Scan(text string, next [][26]int, output [][]int, lengths []int,
     report func(patternID, start int)) {
     state := 0
     for i := 0; i < len(text); i++ {
+        if text[i] < 'a' || text[i] > 'z' { state = 0; continue }
         c := int(text[i] - 'a')
-        if c < 0 || c >= 26 { state = 0; continue }
         state = next[state][c]
         for _, id := range output[state] {
             report(id, i+1-lengths[id])
@@ -65,19 +65,21 @@ func Scan(text string, next [][26]int, output [][]int, lengths []int,
 }
 ```
 
-This Go function is only the scan **after automaton construction**. Every next row must contain all 26 transitions; output must include failure-derived matches; lengths maps IDs to pattern lengths; report is caller-provided. It is neither a complete builder nor usable with an incomplete trie-edge table substituted for next.
+This Go function is only the scan **after automaton construction**. Every next row must contain all 26 transitions; output must include failure-derived matches; lengths must contain every ID in output; report is caller-provided and must be non-nil. It is neither a complete builder nor usable with an incomplete trie-edge table substituted for next. When reusing the automaton for independent texts, reset state to root before each one; otherwise a match could incorrectly join the last character of one text to the first character of the next.
 
 Patterns here contain only a..z. Text outside that alphabet resets state, meaning valid matches cannot cross that character. Case folding or Vietnamese support requires an alphabet/normalization policy rather than changing only subtraction of 'a'. Report returns byte offsets; UTF-8/rune patterns require transitions and lengths to share the chosen unit. Empty patterns match every boundary and need a separate convention before using this scanner.
 
 ## Why scanning does not inspect every pattern per symbol
 
-Let L be total pattern length and n text length. The trie has at most L+1 nodes. For alphabet σ and completed transitions, constructing the transition/failure tables alone costs O(Lσ), while scanning transitions costs O(n). Copying inherited output lists as used by Scan adds O(Q) construction time and space, where Q is the total number of IDs stored across all output lists. Every copied ID requires a write; construction must account for that work. Output links avoid duplicating complete lists. Reporting matches gives O(n+matches) scan time assuming O(1) per report callback; additional callback work must be counted separately.
+Let L be total pattern length, n text length, N the number of trie nodes, and σ the alphabet size. The trie has N≤L+1 nodes. A completed transition table uses O(Nσ) space and takes O(Nσ) time to fill; the trie, failure links, and output links use O(N) structure. Copying inherited output lists as used by Scan adds O(Q) construction time and space, where Q is the total number of IDs stored across all output lists. Every copied ID requires a write; construction must account for that work. Output links avoid duplicating complete lists. Reporting z matches gives O(n+z) scan time assuming O(1) per report callback; additional callback work must be counted separately.
 
 With sparse edges and expected O(1) lookup, following an edge increases depth by at most one while failure decreases it. Total fallbacks are bounded by total increases, yielding the standard linear scan plus output. Tree-based lookup may add log σ; copying outputs adds separate storage costs beyond transitions. Bounds depend on representation as well as the algorithm name.
 
 ## Counting instead of reporting every position
 
-Increment visit[state] on each scanned state. Afterwards process nodes from deeper to shallower, adding visit[v] into visit[fail[v]]. Each arrival at v also completes suffixes along its failure path; propagation gives occurrence counts at terminals. This avoids enumerating every match when only totals are needed, while still returning counts for requested patterns.
+Failure links form a tree whose parent of v is fail[v]. A pattern ending at node p matches at state v exactly when p lies on v's failure chain; equivalently, p is an ancestor of v in this tree. For patterns a and ba, scanning ba ends in state ba; that occurrence counts for both ba and a because fail[ba]=a.
+
+Increment visit[state] on each scanned state. Afterwards process nodes from deeper to shallower, adding visit[v] into visit[fail[v]]. Each terminal receives visits from every state having it on its failure chain, so its final value counts the pattern's occurrences. This avoids enumerating each match when only totals are needed; reporting every match position still costs at least O(z).
 
 This is a static automaton. A new pattern can introduce a longer suffix-prefix affecting old failure links, so inserting its branch alone need not preserve correctness. Usually rebuild when the dictionary changes; frequent additions/deletions require another dynamic design or multiple automatons. Choose Aho–Corasick when many patterns benefit from sharing one scan, rather than merely because one pattern can fit in a trie.
 

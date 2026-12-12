@@ -9,7 +9,7 @@ seriesOrder: 4
 tags: ["number-theory", "euler-phi", "mobius", "multiplicative-function"]
 description: "Use prime-factor structure to count coprime integers and invert sums over divisors."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Among integers one through twelve, which share no divisor with twelve except one? They are `1,5,7,11`: four integers. For large n or many queries, prime structure can replace a separate gcd computation for every candidate. Euler's phi counts them; Möbius goes further by undoing sums counted through common divisors.
@@ -20,7 +20,27 @@ This article assumes factorization and basic inclusion–exclusion. Those ideas 
 
 An arithmetic function assigns a value to each positive integer. f is multiplicative if `f(ab)=f(a)f(b)` when gcd(a,b)=1, conventionally with f(1)=1. Coprime factors share no primes, so values on prime powers determine f(n).
 
-The gcd condition matters. The divisor-count function d has d(2)=2, but d(4)=3 rather than d(2)d(2)=4. Shared prime two means exponents must be combined first. Divisor count d and divisor sum σ are multiplicative, without being completely multiplicative for every pair.
+The gcd condition matters. The divisor-count function d has d(2)=2, but d(4)=3 rather than d(2)d(2)=4. Shared prime two means exponents must be combined first. Divisor count d and divisor sum σ are multiplicative, without being completely multiplicative for every pair. A **completely multiplicative** function requires `f(ab)=f(a)f(b)` for all a,b, including pairs with a common factor; for example, `f(n)=n^k` has this stronger property.
+
+## Dirichlet convolution packages divisor sums
+
+For arithmetic functions f and g, define their Dirichlet convolution by
+
+`(f*g)(n)=Σ_{d|n} f(d)g(n/d)`.
+
+Each divisor d is paired with the remaining factor `n/d`. For example,
+
+`(f*g)(6)=f(1)g(6)+f(2)g(3)+f(3)g(2)+f(6)g(1)`.
+
+Let `u(n)=1` be the constant-one function, `id(n)=n`, and let `ε(n)=1` for n=1 and 0 for n>1. Then:
+
+| Relation | Why it holds |
+| --- | --- |
+| `d=u*u` | Every divisor contributes one, so the sum counts divisors. |
+| `σ=id*u` | Each divisor d contributes its value d, so the sum is the divisor sum. |
+| `ε*f=f` | Only divisor 1 contributes a nonzero term. |
+
+For instance, `(u*u)(6)=1+1+1+1=4`, since 6 has divisors 1,2,3,6. Convolution is commutative by replacing d with n/d, and associative because either grouping enumerates the same factorizations `n=a·b·c`. If f and g are multiplicative, then `f*g` is multiplicative too: when the inputs are coprime, each divisor of their product splits uniquely into a divisor from each input. These properties let us view Möbius as the inverse of u under convolution.
 
 ## Euler phi removes integers sharing a prime with n
 
@@ -54,15 +74,17 @@ Sum μ over n's divisors. Squared-factor divisors contribute zero; each remainin
 {"id":"mobius","preset":"normal"}
 ```
 
-For twelve, divisors 1,2,3,4,6,12 have μ values 1,−1,−1,0,1,0 and sum to zero. Squared-factor terms vanish while the four subsets of {2,3} cancel.
+For twelve, divisors 1,2,3,4,6,12 have μ values 1,−1,−1,0,1,0 and sum to zero. Squared-factor terms vanish while the four subsets of {2,3} cancel. In convolution notation this is `μ*u=ε`: the sum is one at n=1 and zero for every n>1. In other words, μ is the inverse of u under convolution.
 
 ## Invert a divisor sum
 
-Suppose `F(n)=Σ_{d|n}f(d)`. Substitute F into `Σ_{d|n}μ(d)F(n/d)` and collect coefficients of f(t). Each coefficient is `Σ_{d|(n/t)}μ(d)`, canceling every t<n and retaining only t=n. Therefore
+Suppose `F(n)=Σ_{d|n}f(d)`, or `F=f*u`. Associativity and commutativity of convolution, together with `μ*u=ε`, give
 
 `f(n)=Σ_{d|n}μ(d)F(n/d)`.
 
-This Möbius inversion undoes summation over divisors. For example, `Σ_{d|n}φ(d)=n`, explained by grouping integers 1..n by their gcd with n; each group's size is phi of the corresponding divisor. At n=6, phi values 1,1,2,2 for 1,2,3,6 sum to six. Inversion gives `φ(6)=6−3−2+1=2`.
+In function notation, `μ*F=μ*(f*u)=(μ*u)*f=ε*f=f`. The identity ε keeps exactly the value at n; expanding the convolution gives the displayed formula. Replacing d by n/d yields the equivalent form `f(n)=Σ_{d|n}μ(n/d)F(d)`.
+
+This Möbius inversion undoes summation over divisors. One important example is `φ*u=id`, or `Σ_{d|n}φ(d)=n`. To see why, group integers 1..n by their gcd with n. For a group with gcd g, write each member as `g·y`; the valid y values are counted by `φ(n/g)`. Since g ranges over every divisor of n, the group sizes sum to `Σ_{d|n}φ(d)=n`. At n=6, the groups have sizes 1,1,2,2 and sum to six. Inversion gives `φ(6)=Σ_{d|6}μ(d)(6/d)=6−3−2+1=2`.
 
 The purpose is not faster isolated calculation of φ(6), but transforming divisor-based counts into forms suitable for preprocessing or grouping.
 
@@ -76,7 +98,24 @@ There are floor(A/d) choices divisible by d and similarly for b. For A=B=3, this
 
 ## One number or an entire range?
 
-For one φ(n), factor n and apply the formula. Many queries through N can use a linear sieve computing φ,μ in O(N) time/space. For new prime p: φ(p)=p−1, μ(p)=−1. If p divides x, `φ(xp)=pφ(x)`, μ(xp)=0; otherwise `φ(xp)=(p−1)φ(x)`, μ(xp)=−μ(x). The sieve must ensure each composite is generated in the appropriate unique way; merely nesting two loops does not establish linearity.
+For one φ(n), factor n and apply the formula. With many queries through N, a linear sieve can compute the least prime factor `lp`, φ, and μ together. Initialize `φ(1)=μ(1)=1`, then scan i from 2 through N. If `lp[i]=0`, i is a new prime: set `lp[i]=i`, `φ(i)=i−1`, `μ(i)=−1`, and append i to the prime list.
+
+For each prime p in increasing order, generate `x=i·p` only while `p≤lp[i]` and `i≤N/p`. The second condition both keeps x in range and avoids overflow in the multiplication check. Then update:
+
+```text
+lp[x] = p
+if p == lp[i]:       # p divides i; its exponent increases
+    φ[x] = p * φ[i]
+    μ[x] = 0
+    break
+else:                # p is below i's least prime, so gcd(i,p)=1
+    φ[x] = (p - 1) * φ[i]
+    μ[x] = -μ[i]
+```
+
+For example, `15=3·5` has `lp[15]=3`, `φ(15)=8`, and `μ(15)=1`. Choosing p=2, below `lp[15]`, creates 30: the new prime is coprime to 15, so `φ(30)=(2−1)·8=8` and `μ(30)=−1`. Choosing p=3 instead repeats a prime factor and creates 45: `φ(45)=3·8=24`, while `μ(45)=0` because 45 contains the square of 3.
+
+Every composite x is generated exactly once: write `x=p·i` where p is its least prime factor. Then p is no greater than `lp[i]`, so the loop at i will generate x; the rule cannot generate x using another prime. Thus the number of composite-generation iterations is O(N), and the full sieve runs in O(N) time. The `lp`, φ, and μ arrays plus the prime list use O(N) memory. This trades more memory for the linear pass; if only primes are needed, the classic Eratosthenes sieve is often more compact.
 
 ## Try it yourself
 
@@ -88,4 +127,4 @@ For one φ(n), factor n and apply the formula. Many queries through N can use a 
 
 ## References
 
-[MIT 18.781 — Arithmetic Functions](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec13/) and [Möbius Inversion Formula](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec14/) develop divisor sums and inversion.
+[MIT 18.781 — Arithmetic Functions, Lecture 13](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/78999710b03885ac22452548aaa2bceb_MIT18_781S12_lec13.pdf) develops multiplicative functions, convolution, divisor sums, and Möbius. [Lecture 14 — Möbius Inversion Formula](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/a97051320da973caebacda06c3a74eac_MIT18_781S12_lec14.pdf) derives inversion. The sieve implementation also draws on [Linear Sieve — CP-Algorithms](https://cp-algorithms.com/algebra/prime-sieve-linear.html).

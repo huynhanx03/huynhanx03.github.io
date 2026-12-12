@@ -3,7 +3,7 @@ title: "Linux kernel modules, drivers, and devices"
 category: "Operating System"
 tags: ["linux", "kernel", "driver", "module"]
 description: "Distinguish built-in drivers from modules, trace devices from the kernel to /dev, and handle modules in a verifiable way."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/linux-kernel-modules-and-devices"
 ---
 
@@ -19,9 +19,19 @@ Names such as `/dev/nvme0n1` and `/dev/sda` reflect how the kernel identifies a 
 
 The name `/dev/sdX` does not prove that the underlying hardware is classic SCSI. Linux uses a common SCSI layer for many storage devices. A USB storage device commonly sends SCSI commands encapsulated over USB; the USB storage driver bridges the USB and storage subsystems. A SATA disk can enter the same layer through `libata`, which translates upper-layer SCSI requests into ATA commands for the SATA device. Thus, the `/sys` tree may trace a block device through SCSI to USB or SATA. See [libATA SCSI translation](https://docs.kernel.org/driver-api/libata.html#libata-scsi-translation-emulation).
 
-Conceptually, the SCSI subsystem has three layers: a device-class driver (such as `sd` for disks or `sr` for optical media), a middle layer that manages and routes commands, and a host-adapter or hardware driver. Separating these layers lets the same storage operations work across multiple buses and controllers. `lsscsi` may show host, bus, target, and logical unit; `lsusb` helps inspect the USB side.
+SCSI is both a command set and something that can travel over many transports; it is not one cable or bus type. The Linux subsystem is commonly explained in three layers:
 
-Most applications use ordinary block paths such as `/dev/sda`. Some devices also expose a generic SCSI interface such as `/dev/sg*`, allowing userspace programs to send SCSI commands directly for specialized operations. This is a dedicated interface, not the normal way to read and write files.
+| Layer | Main job | Example |
+| --- | --- | --- |
+| Upper layer | Provides a device-class interface to the rest of the kernel | `sd` for block disks, `sr` for CD/DVD, `sg` for generic SCSI commands |
+| Midlayer | Tracks hosts/buses/devices, routes commands, and manages queues, error handling, and power management | The SCSI midlayer |
+| Lower/transport | Communicates with a specific controller/transport and receives results | A SCSI HBA, USB storage path, or ATA path through `libata` |
+
+For a USB disk, a read request travels from the block interface to the `sd` disk driver, through the midlayer, then through USB storage and the USB host stack to the device; returned data travels back up. The device may carry the SCSI command set over USB without being classic SCSI hardware. For a SATA disk, the upper layer may still issue generic SCSI requests; `libata` translates them into ATA commands the device understands. The upper layer can therefore be reused even when the transport and device language differ.
+
+`lsscsi` may show a `host:channel:target:LUN` address; this is a location in the SCSI subsystem's view, not a major/minor number or persistent identity. `lsusb` helps inspect the USB side. `/dev/sdX` names are assigned according to discovery order/kernel topology, so use UUIDs or identifying symlinks for persistent storage configuration.
+
+Most applications use ordinary block paths such as `/dev/sda`; they do not need to know SCSI commands. A device may also have `/dev/sg*`, allowing a userspace program to send generic SCSI commands. For example, reading an optical disc may use the `sr` class interface, while specialized software may send disc-writing commands through `sg`. These nodes are two access paths to one physical device, not two devices. The `sg` interface bypasses some higher-level conveniences, so only software that understands the protocol should use it; it is not a substitute for `cat` when reading an ordinary file.
 
 ## Modules and dependencies
 
@@ -43,8 +53,13 @@ Do not manually delete a `/dev` node to “fix a driver”: udev may recreate it
 
 **Does seeing a node in `/dev` prove that the disk is mounted?** No. Check the filesystem and mount table.
 
-**Must `/dev/sda` be a physical SCSI disk?** No. SATA and USB storage can also be presented through Linux's SCSI layer.
+**Must `/dev/sda` be a physical SCSI disk?** No. The name reflects a kernel interface/path; SATA and USB storage can also be presented through Linux's SCSI layer.
 
 ## Read next
 
 Block devices often pass through device mapper, LVM, or the filesystem layer before an application reads a file.
+
+## Sources
+
+- Brian Ward, *How Linux Works*, 3rd ed., Chapter 3, pp. 62–67: host/bus/target/LUN, SCSI layers, USB/SATA translation, `libata`, generic SCSI, and multiple interfaces to one device.
+- [Linux kernel: SCSI Interfaces Guide](https://docs.kernel.org/driver-api/scsi.html) and [libATA documentation](https://docs.kernel.org/driver-api/libata.html).

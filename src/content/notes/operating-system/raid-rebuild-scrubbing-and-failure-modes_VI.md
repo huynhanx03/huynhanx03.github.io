@@ -3,11 +3,11 @@ title: "RAID rebuild, scrubbing và failure mode"
 category: "Operating System"
 tags: ["operating-system", "raid", "storage"]
 description: "Hiểu rebuild sau hỏng ổ, latent sector error và vì sao RAID không thay thế backup hay kiểm tra integrity."
-updated: 2026-10-17
+updated: 2026-10-28
 translationKey: "operating-system/raid-rebuild-scrubbing-and-failure-modes"
 ---
 
-RAID dùng redundancy để giữ dịch vụ hoặc dữ liệu khi một số thiết bị hỏng, tùy cấp RAID. Khi thay ổ, hệ thống rebuild dữ liệu/parity lên ổ mới. Quá trình này đọc nhiều dữ liệu từ các ổ còn lại, có thể kéo dài và tăng tải đúng lúc mảng đang yếu nhất.
+RAID dùng redundancy để giữ dịch vụ hoặc dữ liệu khi một số thiết bị hỏng, tùy cấp RAID. Một array có thể để sẵn hot spare để controller bắt đầu thay thế ổ lỗi, nhưng thời điểm kích hoạt và thao tác vẫn tùy implementation. Khi rebuild, hệ thống đọc dữ liệu/parity từ các ổ còn lại rồi ghi lên ổ mới. Quá trình này có thể kéo dài và tăng tải đúng lúc mảng đang yếu nhất; hot spare không xóa khoảng thời gian degraded.
 
 ## Rebuild và rủi ro
 

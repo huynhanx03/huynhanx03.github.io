@@ -9,7 +9,7 @@ seriesOrder: 7
 tags: ["combinatorics", "permutation", "combination", "inclusion-exclusion"]
 description: "Derive ordered and unordered counts, then correct overlapping counts with alternating intersections."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Five people supply twenty ways to choose a leader and deputy, but only ten ways to choose an equal-role pair. Before choosing a formula, decide whether changing order creates a different outcome.
@@ -40,7 +40,18 @@ For two of five, (An,Bình) and (Bình,An) represent one group, giving twenty di
 
 With repeated types, define distinguishability too. Temporarily labeling A₁,A₂ in AAB gives six orders; dropping labels counts each value sequence twice, leaving AAB,ABA,BAA. Groups of sizes a₁,…,a_t generalize to `n!/(a₁!...a_t!)` distinct sequences.
 
-Repeated/nonrepeated choices, distinguishable/indistinguishable objects, and labeled/unlabeled boxes are different models. Check a tiny case by listing configurations and asking whether the formula merges exactly those considered equivalent.
+Repeated/nonrepeated choices, distinguishable/indistinguishable objects, and labeled/unlabeled boxes are different models. For m distinct types and k selections, four common cases are:
+
+| Is order counted? | Is repetition allowed? | Number of outcomes |
+| --- | --- | --- |
+| Yes | No | `m!/(m−k)!`, for k≤m |
+| No | No | `C(m,k)`, for k≤m |
+| Yes | Yes | `m^k` |
+| No | Yes | `C(m+k−1,k)` |
+
+The last row counts an unordered group of k items from m types, where items of the same type are indistinguishable. Let `x_i` be the count chosen from type i; we need nonnegative integer solutions to `x₁+...+x_m=k`. Write k stars and insert m−1 bars to split them into m groups. There are `k+m−1` positions, and choosing k for the stars gives `C(k+m−1,k)` outcomes. With three types and two items, the six groups are AA, AB, AC, BB, BC, CC. If every type must appear, set `y_i=x_i−1`; for k≥m the answer becomes `C(k−1,m−1)`, and it is zero for k<m.
+
+To check a counting formula, list a tiny case and ask whether the formula identifies exactly the outcomes considered equivalent.
 
 ## Inclusion–exclusion repairs each object's multiplicity
 
@@ -56,11 +67,15 @@ An element in exactly t sets receives coefficient `C(t,1)−C(t,2)+...=1` by (1�
 {"id":"inclusion-exclusion","preset":"normal"}
 ```
 
-Intersecting divisibility sets for d_i requires multiples of their lcm. Distinct primes have product lcm, but four and six have lcm twelve rather than twenty-four. Wrong intersection denominators defeat an otherwise correct-looking formula.
+For divisibility sets “multiple of d_i,” their intersection contains multiples of `lcm(d_i)`, so it has `⌊N/lcm(d_i)⌋` members in 1..N. Distinct primes have product as their lcm, but four and six have lcm twelve rather than twenty-four.
 
-To count elements in none, subtract the union from the universe. In 1..60, integers divisible by neither two nor three number `60−30−20+10=20`. State “not divisible by two **and** not divisible by three” explicitly to avoid ambiguous natural-language OR.
+Count the numbers in 1..30 divisible by none of 2, 3, or 5. Start with all 30, then correct the multiplicities by subset size:
 
-Directly handling k sets considers 2^k−1 intersections, suitable for small k or specially grouped intersections. Include intersection-computation costs and lcm overflow. If lcm exceeds N, that intersection has no multiples in 1..N.
+`30−⌊30/2⌋−⌊30/3⌋−⌊30/5⌋+⌊30/6⌋+⌊30/10⌋+⌊30/15⌋−⌊30/30⌋=8`.
+
+The survivors are 1,7,11,13,17,19,23,29. Each pair of primes intersects in multiples of their product; all three sets intersect at multiples of 30. This count is also `φ(30)`, linking subset counting to Euler's function.
+
+With k conditions there are `2^k−1` nonempty intersections. Recomputing each product or lcm from scratch costs O(k·2^k), so direct enumeration suits small k or cases with structure to group intersections. If the conditions are divisibility by distinct primes, their product gives the lcm. Before `product *= p`, check `product > N/p`; if true, that intersection has no multiples in 1..N, and it can be skipped without overflowing.
 
 ## When a closed form is inconvenient, divide into two cases
 
@@ -77,9 +92,10 @@ The n=4 row is 1,4,6,4,1; n=5,k=2 becomes 4+6=10. This recounts five-choose-two 
 1. How many four-bit strings have at least one one?
 2. Count 1..60 divisible by neither two nor three.
 3. How many distinct arrangements does AABB have?
+4. Choose four items from three types, ignoring order and allowing repetition, but require every type to appear. How many outcomes?
 
-**Answers:** (1) Of 2⁴ strings, exclude only 0000, leaving fifteen; complement counting avoids separate one-count cases. (2) `60−30−20+10=20`, with multiples of six in the intersection. (3) `4!/(2!2!)=6`; swapping within either identical group creates no new sequence. Individually labeled objects would change the answer.
+**Answers:** (1) Of 2⁴ strings, exclude only 0000, leaving fifteen; complement counting avoids separate one-count cases. (2) `60−30−20+10=20`, with multiples of six in the intersection. (3) `4!/(2!2!)=6`; swapping within either identical group creates no new sequence. Individually labeled objects would change the answer. (4) Let `x₁,x₂,x₃≥1`; after giving one item to each type, one item remains to distribute. Stars and two bars give `C(3,2)=3` outcomes.
 
 ## Continue reading
 
-[VNOI — inclusion–exclusion](https://wiki.vnoi.info/algo/algebra/pie) gives counting applications. [Modular combinations, Lucas, and Wilson](/en/notes/data-structures-algorithms/binomial-lucas-wilson/) explains when factorial division fails modulo a number; [probability](/en/notes/data-structures-algorithms/probability-for-algorithms/) uses counts in equally likely distributions.
+[MIT 6.042J — Mathematics for Computer Science](https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/93cad640cf3ed0b23ef70688f452d4d5_MIT6_042JF10_notes.pdf), §§11.3, 11.6, 11.8 and 12.6.3, develops product rules, multinomial coefficients, inclusion–exclusion, and repeated selection. [VNOI — inclusion–exclusion](https://wiki.vnoi.info/algo/algebra/pie) has further counting applications; [VNOI — bitwise operators](https://wiki.vnoi.info/algo/basic/bitwise-operators) demonstrates subset enumeration and coprime counting. [Modular combinations, Lucas, and Wilson](/en/notes/data-structures-algorithms/binomial-lucas-wilson/) explains when factorial division fails modulo a number; [probability](/en/notes/data-structures-algorithms/probability-for-algorithms/) uses counts in equally likely distributions.

@@ -8,8 +8,13 @@ series: "DSA Foundations"
 seriesOrder: 6
 tags: ["linked-list", "pointer", "invariant", "go"]
 description: "Singly, doubly, and circular lists; insertion, deletion, reversal, and their actual costs."
+sources:
+  - title: "Linked Lists — OpenDSA CS2"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/CS2/html/ListLinked.html"
+  - title: "Tortoise and Hare Algorithm — CP-Algorithms"
+    url: "https://cp-algorithms.com/others/tortoise_and_hare.html"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 You already hold a handle to a job and want to remove it from the middle of a list. A slice usually shifts the suffix; a linked list may change only a few links. But knowing only “the hundredth job” requires following all preceding nodes. The benefit depends on whether the **position is already known**.
@@ -25,8 +30,6 @@ type Node struct {
     Value int
     Next  *Node
 }
-
-
 
 func PushFront(head *Node, value int) *Node {
     return &Node{Value: value, Next: head}
@@ -45,7 +48,7 @@ func Reverse(head *Node) *Node {
 
 `PushFront` creates a node pointing to the old head and returns the new head. The caller must retain it, for example `head=PushFront(head,7)`. Creating a node without updating the caller's head does not change its entry point. Empty input correctly produces Next=nil.
 
-To remove the first node, verify non-nil head and assign head.Next to head. To remove the node **after** prev, require both prev and prev.Next non-nil, then assign `prev.Next=prev.Next.Next`. This is O(1) because its predecessor is known. A handle only to the target in a singly linked list generally lacks the links needed for ordinary removal.
+To remove the first node, verify that head is non-nil and return `head.Next` as the new head; the caller must store that new head. To remove the node **after** prev, require both prev and prev.Next non-nil, then assign `prev.Next=prev.Next.Next`. This is O(1) because its predecessor is known. A handle only to the target in a singly linked list generally lacks the links needed for ordinary removal.
 
 ```note-visualization
 {"id":"singly-linked-list","preset":"normal"}
@@ -63,7 +66,7 @@ Time is O(n), extra memory O(1); empty returns nil and a singleton remains itsel
 
 ## Doubly linked lists pay memory for backward navigation
 
-Each node has Prev and Next. To remove an internal x, redirect x.Prev.Next to x.Next and x.Next.Prev to x.Prev; at endpoints update head/tail instead of nonexistent neighbors. Both directions are necessary to preserve `x.Next.Prev==x` for adjacent retained nodes.
+Each node has Prev and Next. To remove an internal x, redirect x.Prev.Next to x.Next and x.Next.Prev to x.Prev. After relinking, every adjacent pair p→n must satisfy both `p.Next==n` and `n.Prev==p`; forgetting either direction breaks backward traversal or a later operation. At endpoints, update head/tail instead of nonexistent neighbors.
 
 Removing a known node is O(1), but the contract must establish membership; do not relink through an already detached stale handle. An extra pointer per node and more state per operation need maintaining/synchronizing. A sentinel is a dummy boundary node without user data; stable endpoint neighbors reduce special cases.
 

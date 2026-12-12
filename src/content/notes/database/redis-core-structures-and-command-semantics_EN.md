@@ -48,7 +48,7 @@ For a user's 25 most recently viewed products, if timestamps are not needed for 
 
 `SADD` returns the number of newly added members, so its return value can gate duplicate-safe updates. Redis `SREM` returns the number of removed members; some older clients in the book examples converted this result to a boolean. `SPOP` removes a randomly selected member; `SRANDMEMBER` samples without removal. With `count`, the sign affects whether returned members may repeat; do not use random samples for exact, auditable results. `SMOVE` transfers a member from a source Set to a destination if it exists. `SINTER`, `SUNION`, and `SDIFF` return result sets; their `*STORE` variants write to a destination key and can consume time and memory proportional to their inputs.
 
-`HMGET` fetches known fields, `HGETALL` fetches the whole Hash, and `HSCAN` iterates through a large Hash incrementally. A batch command reduces round trips but does not turn several commands into a transaction. `HMSET` in the book is historical: current `HSET key field value [field value ...]` accepts multiple field/value pairs; check the server and client versions before copying older examples.
+`HMGET` fetches known fields, `HGETALL` fetches the whole Hash, and `HSCAN` iterates through a large Hash incrementally. `HSET key field value [field value ...]` writes one or more field/value pairs in one command. A batch command reduces round trips but does not turn several commands into a transaction.
 
 ## Choose commands by cost and data size
 

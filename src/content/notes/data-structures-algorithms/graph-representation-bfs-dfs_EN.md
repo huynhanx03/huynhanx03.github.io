@@ -8,8 +8,13 @@ series: "DSA Foundations"
 seriesOrder: 18
 tags: ["graph", "adjacency-list", "bfs", "dfs", "go"]
 description: "Choose a graph representation and understand why BFS finds paths with the fewest edges."
+sources:
+  - title: "Breadth-First Search — MIT 6.006, Spring 2020, Lecture 9"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/196a95604877d326c6586e60477b59d4_MIT6_006S20_lec9.pdf"
+  - title: "Depth-First Search — MIT 6.006, Spring 2020, Lecture 10"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/f3e349e0eb3288592289d2c81e0c4f4d_MIT6_006S20_lec10.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A connection diagram answers distinct questions: can A reach B, and what is the fewest road segments required? Graphs represent locations as vertices and connections as edges. BFS and DFS use the same representation but organize exploration differently, supporting different conclusions.
@@ -71,7 +76,11 @@ BFS minimizes edge count, not arbitrary weight sums. A one-edge route of weight 
 
 DFS enters an unvisited neighbor, descends until blocked, then returns. Recursion remembers unfinished branches on the call stack; an explicit stack is another option. To reproduce recursive completion times, stack entries need adjacency progress or entry/exit events, not merely arbitrary vertex pushes.
 
+DFS answers which vertices are reachable from the source. Its parent tree does not necessarily give a fewest-edge path: with undirected edges `s-a`, `s-b`, and `b-a`, if the adjacency order makes DFS explore `b` first, it sets `a`'s parent to `b` and returns `s-b-a`, even though edge `s-a` is shorter. Use BFS to minimize edge count.
+
 `visited` prevents endless cycling. Directed-cycle detection needs three states: unvisited, on the recursion stack, and finished. An edge to an on-stack vertex closes a cycle; an edge to a finished vertex alone does not prove one. In an undirected graph, a child's edge to its parent is the reverse record of the tree edge, not a new cycle. For parallel edges, skip the exact parent edge ID rather than every edge to the parent vertex.
+
+A color trace shows why “seen” needs two states. With `0→1, 0→2, 1→2`, exploring 1 first colors 0 gray, then enters 1 and 2; 2 finishes black, followed by 1 and 0. When 0 later checks its other edge to 2, it reaches a black vertex and has not found a cycle. If the last edge is instead `2→0`, 0 is still gray on the stack: `0→1→2→0` is a cycle. White means not entered, gray means active, and black means finished.
 
 ```note-visualization
 {"id":"dfs","preset":"normal"}

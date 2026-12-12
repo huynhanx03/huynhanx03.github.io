@@ -9,7 +9,7 @@ seriesOrder: 19
 tags: ["string-matching", "kmp", "boyer-moore", "prefix-function"]
 description: "Reuse matched prefixes with KMP or shift using right-side mismatch information with Boyer–Moore."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Where does aa appear in aaa? At positions 0 and 1, since occurrences may overlap. A correct matching API must specify that convention while avoiding repeated comparisons when many characters look alike.
@@ -91,11 +91,17 @@ Align the pattern under a text window and compare right to left. At a mismatch a
 
 **Good suffix** reuses the matched ending: align it with another valid pattern occurrence or align a suffix of it with a pattern prefix. Validity and boundary cases make this table harder to implement than a character-position table.
 
+At start position s, a mismatch at index j gives the basic bad-character shift `max(1, j-last[text[s+j]])`. If `pattern[j+1:]` matched, the good-suffix rule gives another safe shift. Combine the rules by taking the **larger** value: each rule independently proves that all skipped positions cannot match.
+
+For pattern `BABACABA` over text `BABABABA`, compare from the right. The final `ABA` matches, but `C` at index 4 meets `B`. The pattern's last `B` is at index 6, so bad character suggests only `max(1, 4−6+1)=1`. The matched suffix `ABA` also occurs at pattern indices 1..3; aligning that occurrence under the text suffix permits a shift of 4. The good-suffix table captures it, so the combined algorithm shifts `max(1,4)=4`. There is no need to retry the three positions ruled out by the two proofs.
+
 ```note-visualization
 {"id":"boyer-moore","preset":"normal"}
 ```
 
-The rules can produce large jumps, especially with wider alphabets and suitable patterns. But a bad-character-only variant does not inherit every worst-case guarantee of full versions with additional rules. Do not assign one bound to Boyer–Moore, a simplification, and other optimizations merely because they share a name. KMP gives a direct linear proof for all occurrences; Boyer–Moore can fit when data and library implementation support it.
+The rules can produce large jumps, especially when the alphabet is large and the final character often mismatches. A dense last-occurrence table takes O(m+σ) preprocessing; a sparse one stores only present characters, with lookup cost depending on its map representation. The good-suffix table can be built in O(m) time and O(m) space.
+
+Do not mistake a large example shift for a worst-case guarantee: standard Boyer–Moore, even with both bad-character and good-suffix rules, can take O(nm) in the worst case. On many real patterns and texts it often reads fewer characters than the text length, but that is input-dependent average behavior. A linear worst-case bound requires extra memory of already-known regions, as in Galil's rule. KMP above gives O(n+m) for every input, plus O(occ) storage when returning occ positions. Choose Boyer–Moore when benchmarks on the actual data and library show a benefit, not only because its name suggests long shifts.
 
 ## Choose a consistent unit before matching
 
@@ -111,4 +117,4 @@ Go strings are UTF-8 bytes. This code matches bytes exactly and returns byte rat
 
 ## Further reading
 
-[Knuth, Morris, and Pratt — Fast Pattern Matching in Strings](https://epubs.siam.org/doi/10.1137/0206024) develops linear matching; [Boyer and Moore — A Fast String Searching Algorithm](https://www.cs.utexas.edu/~moore/publications/fstrpos.pdf) compares from the right. [Z-function](/en/notes/data-structures-algorithms/z-function/) stores related information in another form, and [Aho–Corasick](/en/notes/data-structures-algorithms/aho-corasick/) shares fallback across many patterns.
+[Knuth, Morris, and Pratt — Fast Pattern Matching in Strings](https://epubs.siam.org/doi/10.1137/0206024) develops linear matching; [Cornell CS 312, Lecture 27](https://www.cs.cornell.edu/courses/cs312/2003sp/lectures/lec27.html) traces both Boyer–Moore rules and analyzes their worst case; [Boyer and Moore — A Fast String Searching Algorithm](https://www.cs.utexas.edu/~moore/publications/fstrpos.pdf) compares from the right; [Galil — On Improving the Worst Case Running Time](https://doi.org/10.1145/359146.359148) presents the linear worst-case extension. [Z-function](/en/notes/data-structures-algorithms/z-function/) stores related information in another form, and [Aho–Corasick](/en/notes/data-structures-algorithms/aho-corasick/) shares fallback across many patterns.

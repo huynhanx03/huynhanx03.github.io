@@ -3,7 +3,7 @@ title: "Locks and mutexes: protecting shared invariants"
 category: "Operating System"
 tags: ["concurrency", "lock", "mutex", "synchronization"]
 description: "Use mutual exclusion correctly and avoid races, overly broad locks, and lifecycle errors."
-updated: 2026-10-16
+updated: 2026-10-27
 translationKey: "operating-system/locks-and-mutexes"
 ---
 
@@ -12,6 +12,8 @@ A mutex lets at most one thread own a lock at a time. Other threads wait before 
 In POSIX, initialize a mutex before use (with a static initializer or `pthread_mutex_init`) and destroy it with `pthread_mutex_destroy` only after no thread holds, waits on, or uses it in a synchronization operation; [POSIX defines destroying a referenced mutex as undefined behavior](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_destroy.html). Check return codes from initialization, lock, and unlock. A wrapper that only asserts is appropriate only when stopping the program on failure is acceptable. `trylock` returns immediately if the mutex is busy; `timedlock` waits until a deadline. Both have specific uses and should not replace ordinary locking without a clear reason.
 
 Evaluate a lock on three dimensions: **correctness** (does it provide mutual exclusion?), **fairness** (can a thread starve indefinitely?), and **performance**. Measure uncontended use, contention among threads on one CPU, and contention across CPUs. A lock with a fast uncontended path can still be expensive under heavy contention.
+
+A mutex API promises synchronization behavior; it does not require the library to use a specific waiting algorithm. An implementation may handle uncontended acquisition with an atomic operation, then spin or sleep when waiters appear. Do not depend on one runtime version's internals when the program needs to be portable.
 
 ## Protect invariants, not just a write statement
 
@@ -66,6 +68,12 @@ A mutex represents exclusive ownership; a thread normally locks and then unlocks
 
 **If a lock protects one variable but not its related invariant, is the structure safe?** No. The invariant must be updated and observed as one logical unit.
 
+## Sources
+
+- *Operating Systems: Three Easy Pieces*, Chapter 27, §27.3 (supplied PDF pp. 303–305): mutex lock/unlock, initialization/destruction, error checking, and try/timed locks.
+- *Operating Systems: Three Easy Pieces*, Chapter 28, §§28.1–28.4 and 28.12–28.16 (PDF pp. 310–313, 322–328): mutual exclusion, fairness, contention performance, and spinning versus queued waits.
+- [POSIX.1-2024: mutex initialization](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_init.html), [lock/unlock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html), and [destroy](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_destroy.html): lifecycle and POSIX function contracts.
+
 ## Read next
 
-When a thread must wait for a condition such as “the queue is not empty,” a condition variable coordinates with a mutex more effectively than polling.
+To see how spinning, futexes, and sleep/wakeup fit together, read [how mutexes handle contention](../lock-implementation-spin-wait/). When a thread must wait for a condition such as “the queue is not empty,” a condition variable coordinates with a mutex more effectively than polling.

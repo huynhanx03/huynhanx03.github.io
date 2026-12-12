@@ -48,7 +48,7 @@ Với 25 sản phẩm vừa xem gần nhất, nếu timestamp không cần cho a
 
 `SADD` trả số member mới được thêm, nên return value có thể làm điều kiện chống trùng. Redis `SREM` trả số member đã xóa; một số client cũ trong ví dụ sách chuyển kết quả này thành boolean. `SPOP` xóa một member được chọn ngẫu nhiên; `SRANDMEMBER` chỉ đọc mẫu. Khi có `count`, dấu của count ảnh hưởng việc member trả về có lặp hay không; đừng dùng mẫu ngẫu nhiên để xây kết quả chính xác cần kiểm toán. `SMOVE` chuyển một member từ Set nguồn sang Set đích nếu nó tồn tại. `SINTER`, `SUNION`, `SDIFF` trả tập kết quả; các biến thể `*STORE` ghi kết quả vào key đích và có thể tốn thời gian/bộ nhớ theo kích thước đầu vào.
 
-`HMGET` lấy một số field đã biết, `HGETALL` lấy cả Hash, còn `HSCAN` duyệt dần Hash lớn. Batch command giảm round trip nhưng không tự biến nhiều command thành một giao dịch. Tên `HMSET` trong sách là lịch sử: `HSET key field value [field value ...]` hiện nhận nhiều cặp field/value; kiểm tra phiên bản server và client trước khi sao chép ví dụ cũ.
+`HMGET` lấy một số field đã biết, `HGETALL` lấy cả Hash, còn `HSCAN` duyệt dần Hash lớn. `HSET key field value [field value ...]` ghi một hoặc nhiều cặp field/value trong cùng một command. Batch command giảm round trip nhưng không tự biến nhiều command thành một giao dịch.
 
 ## Chọn lệnh theo chi phí và kích thước
 

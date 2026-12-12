@@ -8,8 +8,13 @@ series: "DSA cơ bản"
 seriesOrder: 3
 tags: ["abstract-data-type", "data-structure", "invariant", "go"]
 description: "Tách hợp đồng thao tác khỏi cách lưu dữ liệu để chọn slice, danh sách liên kết, bảng băm hay cây đúng với bài toán."
+sources:
+  - title: "Data Structures — MIT 6.006, Spring 2020, Lecture 2"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/79a07dc1cb47d76dae2ffedc701e3d2b_MIT6_006S20_lec2.pdf"
+  - title: "Queues — OpenDSA CNUCPSC270, Spring 2025, §9.12"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/cnu/cpsc270/spring-2025/CNUCPSC270SP2025/html/Queue.html"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một danh sách công việc có thể được dùng theo hai cách rất khác. Nếu xử lý theo thứ tự nhận, ta cần lấy công việc cũ nhất. Nếu luôn ưu tiên deadline gần nhất, ta cần lấy công việc có khóa nhỏ nhất. Cả hai đều “lưu nhiều công việc”, nhưng hợp đồng lấy ra khác nhau sẽ dẫn đến cấu trúc phù hợp khác nhau.
@@ -86,7 +91,9 @@ Nếu thay `int` bằng pointer tới đối tượng lớn, rút len chưa xóa
 
 Giả sử queue chứa `[A,B,C]`. Mỗi Dequeue dịch B, C sang trái thì hành vi FIFO đúng nhưng cần `O(n)` lượt chuyển. Nếu giữ `head`, Dequeue có thể chỉ đọc `items[head]` rồi tăng head; thao tác logic trở thành hằng số nhưng còn các ô cũ và vùng đầu đã bỏ. Phải quyết định xóa tham chiếu và khi nào nén hoặc cấp lại.
 
-Ring buffer cho phép quay vòng vị trí trong một vùng đệm. Có `head`, `tail` hoặc `size`, cùng bất biến phần tử logic đi theo thứ tự vòng và không ghi đè phần tử chưa lấy. Không có cách cài nào được chọn chỉ từ chữ FIFO: FIFO nói kết quả, còn sự phân tích thêm mới nói chi phí và điều kiện.
+Ring buffer cho phép quay vòng vị trí trong một vùng đệm. Một cách biểu diễn rõ ràng là giữ `head` (ô đầu), `size` (số phần tử) và capacity `C`; vị trí ghi tiếp theo là `(head+size) mod C`. Enqueue khi `size<C` ghi ở đó rồi tăng size; Dequeue khi `size>0` đọc `head`, chuyển `head` thành `(head+1) mod C` rồi giảm size. Ví dụ `C=4, head=3, size=2` nghĩa là phần tử nằm ở ô 3 rồi ô 0; sau một Dequeue, `head=0, size=1`, và Enqueue kế tiếp ghi vào ô 1. Nếu chỉ lưu head và tail mà không lưu size, cờ trạng thái hay chừa một ô trống, hai chỉ số bằng nhau có thể vừa mang nghĩa rỗng vừa mang nghĩa đầy.
+
+Với buffer cố định, Enqueue phải định nghĩa hành vi khi đầy: báo lỗi, chờ, từ chối hay ghi đè là các hợp đồng khác nhau. Buffer tăng kích thước có thể cấp vùng lớn hơn và chép các phần tử theo thứ tự logic. Không có cách cài nào được chọn chỉ từ chữ FIFO: FIFO nói kết quả, còn sự phân tích thêm mới nói chi phí, dung lượng và chính sách khi đầy.
 
 Quan hệ giữa hợp đồng và bất biến là cầu nối để chứng minh: caller yêu cầu FIFO; biểu diễn giữ một thứ tự logic; từng thao tác được chứng minh duy trì thứ tự đó. Khi thay slice bằng linked list hoặc ring buffer, chứng minh chi tiết đổi nhưng lời hứa với caller vẫn có thể giữ nguyên.
 

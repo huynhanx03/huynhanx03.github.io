@@ -3,7 +3,10 @@ title: "CPU performance: latency, throughput, and waiting time"
 category: "Operating System"
 tags: ["performance", "latency", "throughput", "computer architecture"]
 description: "Distinguish the time to finish one task from the rate of processing many tasks, then find bottlenecks with evidence."
-updated: 2026-10-16
+updated: 2026-10-30
+sources:
+  - title: "Inside the Machine, Chapter 3: Pipelined Execution"
+    url: "https://nostarch.com/insidemachine"
 translationKey: "operating-system/performance-latency-throughput"
 ---
 
@@ -17,6 +20,19 @@ A machine may finish one task sooner but handle fewer requests overall. It may a
 For example, a server handling 100 requests per second has a throughput of 100 req/s over the measurement interval. But an individual request might take 20 ms or 2 seconds. Look at the latency distribution, especially percentiles such as p50, p95, and p99; an average can hide a group of very slow requests.
 
 A CPU pipeline can increase throughput by overlapping instructions without making each instruction's latency disappear. Likewise, handling more requests concurrently can improve throughput until resources saturate, while contention makes latency rise.
+
+### A pipeline separates one instruction's latency from the rate of completing many
+
+The book uses a four-stage pipeline to separate the two measurements. Assume each stage takes 1 ns. One instruction still passes through all four stages, so its latency is 4 ns. Once the pipeline is full, its stages work on different instructions at the same time and can complete one instruction every 1 ns.
+
+| Measure in this model | Single-cycle CPU | Four-stage pipeline |
+| --- | ---: | ---: |
+| Time for one instruction to traverse the pipeline | 4 ns | 4 ns |
+| Clock period | 4 ns | 1 ns |
+| Maximum rate after the pipeline fills | 0.25 instructions/ns | 1 instruction/ns |
+| Time to run four instructions | 16 ns | 7 ns |
+
+Pipelining does not give the first instruction a latency of 1 ns: it still takes 4 ns to reach the end. The benefit grows when there are enough instructions to keep the pipeline full. In this simple example, both CPUs can complete at most one instruction per cycle (1 IPC), but the pipeline's cycle is shorter, so their rate over time differs. When reading benchmarks, distinguish **IPC** (instructions per cycle) from instruction throughput per second; stalls and pipeline fill affect average throughput.
 
 ## CPU time and waiting time
 
@@ -82,6 +98,10 @@ Do not compare only one run or generalize a microbenchmark directly to a large a
 **Will a higher CPU clock speed definitely make a program faster?** No. The program may be limited by memory, I/O, synchronization, or something else.
 
 **If one code section becomes ten times faster, will the whole application become ten times faster?** Only if nearly all runtime was in that section and overhead is negligible; Amdahl's law estimates the limit.
+
+## Sources and scope
+
+*Inside the Machine*, Chapter 3, printed pp. 51–58 / PDF pp. 73–80, separates instruction latency, instruction throughput (IPC), pipeline fill time, and the effect of stalls. The four-stage example here uses the book's model to show why equal peak IPC can still produce different completion rates per second. CPU-time and Amdahl equations are broader analysis models; neither describes every program cost or every modern CPU behavior.
 
 ## Read next
 

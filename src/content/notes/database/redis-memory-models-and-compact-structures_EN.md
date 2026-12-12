@@ -1,70 +1,94 @@
 ---
 title: "Redis Memory: Encodings, Shards, and Packed Data"
 category: "Database"
-description: "Understand compact encodings, large-collection costs, sharded hashes and sets, and updateable bit packing."
-updated: 2026-10-18
+description: "Understand why Redis uses more RAM than the payload, how to inspect current encodings, shard data, and use bitmaps or packed Strings."
+updated: 2026-10-27
 translationKey: "database/redis-memory-models-and-compact-structures"
 ---
 
-Redis can store small values in compact representations, then switch to a more general representation as a collection grows. Two keys with the same number of logical items can therefore use different amounts of memory and have different performance. Encoding details depend on the Redis release. The design goal is to reduce measured overhead without making reads and writes too expensive; a compact encoding is a size-dependent choice, not automatically a better one.
+Two keys with the same number of values can still use different amounts of RAM. Redis stores the data itself, plus the structures used to find keys, manage collections, and allocate memory. Understanding those costs helps us organize data more compactly while preserving the operations the application needs.
 
-## Compact encodings and conversion thresholds
+## A Redis value has several layers
 
-### How compact encodings save memory
+Imagine a Hash that stores user profiles. Its payload may contain only a few short strings, but Redis also manages the key, fields, values, internal metadata or pointers, and allocated memory. With millions of small values, this overhead can exceed the content itself.
 
-A conventional linked list needs a node, pointers to neighboring nodes, a pointer to the string, and metadata for each value. The older ziplist format replaced separately allocated nodes with one contiguous byte sequence. Each entry records the previous entry's length, its own encoding and length, and its payload. Sequential data needs fewer pointers and allocations. In the book's example, a three-byte string has about 21 bytes of linked-list overhead on a 32-bit system, compared with about two bytes of ziplist overhead per entry. These figures describe an older layout and architecture; they are not a prediction of memory use on a current server.
+Redis uses different internal representations depending on the data type, collection size, and release. A compact representation reduces allocations and metadata; a general-purpose representation is usually more convenient for updating and looking up larger collections. Redis may switch representations when their conditions no longer fit. So “more compact” does not mean “faster” for every operation.
 
-The tradeoff appears during updates. An entry in the middle may need decoding and re-encoding, and bytes after it may need to move. An intset stores integers in a specialized sorted array. Lookup can use binary search, but insertion and deletion still shift elements. When an entry-count or value-length limit is crossed, Redis converts the collection to a more general representation. That lets the collection keep growing, but uses more memory and can make the command that crosses the threshold unusually slow.
+We do not need to guess an encoding from a key's shape. On the server in use, `OBJECT ENCODING key` reports that key's representation, while `MEMORY USAGE key` estimates the RAM it consumes. These measurements help us compare designs; they do not guarantee the same result on another machine. The Redis release, allocator, architecture, and memory state all matter.
 
-The book describes these historical Redis 2.6 defaults:
+## Measure before changing the data layout
 
-| Structure in the book | Entry-count limit | Entry-length limit | Note |
-| --- | ---: | ---: | --- |
-| LIST (ziplist) | 512 | 64 bytes | Crossing either limit converts it away from ziplist. |
-| HASH (ziplist) | 512 | 64 bytes | Fields and values must fit the encoding limit. |
-| ZSET (ziplist) | 128 | 64 bytes | The count limit is lower because each member also has a score. |
-| SET (intset) | 512 | Not applicable | Every member must be a decimal integer that fits the build's signed integer type. |
+Suppose a Hash has a few dozen short fields. Measure it while it is small, then add fields and values that resemble the real data and observe its encoding and memory use. The goal is not to find one “correct” threshold for every machine. We want to know when the representation changes and whether that write causes noticeable latency.
 
-Do not copy this table into a current configuration. Current Redis documentation describes `*-max-listpack-*` settings for Hash and ZSET, intset for small integer-only Sets, and listpack support for small Sets beginning in Redis 7.2. The documented defaults include 512 entries/64 bytes for Hash, 128/64 for ZSET, and 512 integers for intset; Redis 7.2 adds a Set listpack default of 128 entries/64 bytes. Lists have their own quicklist and listpack-node settings. Check the configuration and encoding behavior of the exact release before tuning.
+A useful measurement records:
 
-The book raised ziplist limits deliberately and measured moving items between the two ends of a List: roughly 50,000 operations per second at 1,000 entries, 17,000 at 50,000 entries, and only about 550 at 100,000 entries. This is a Redis 2.6 result on the hardware of that period, not a forecast for a current server. It demonstrates the tradeoff: compact layouts reduce allocation and memory overhead, but a mutation may need to move many bytes, so latency can rise sharply as a collection grows.
+- the Redis release and relevant configuration;
+- key count, fields or members per collection, and value-length distribution;
+- `OBJECT ENCODING` and `MEMORY USAGE` for representative keys;
+- p50, p95, and p99 latency for the commands the application actually uses;
+- peak RAM during loading, updates, and expiration work.
 
-Inspect the actual representation with `OBJECT ENCODING`, estimate per-key memory with `MEMORY USAGE`, and benchmark latency at production-like cardinality and value lengths. Include p95/p99 and the conversion boundary; do not raise thresholds just because RSS fell in a microbenchmark.
+Do not choose a setting only because a microbenchmark used less RAM. If the new layout makes the application read more shards, decode more bytes, or run extra loops on a hot key, total cost can rise.
 
-## Shard hashes and sets to keep each piece small
+## Split a large Hash into shards
 
-The chapter's sharding method divides one logical Hash or Set into multiple keys on the same Redis node so each piece can remain compact. For dense sequential numeric IDs, a shard can be `floor(id / shard_size)`, placing nearby IDs in the same Hash. For arbitrary string keys, choose a shard count based on expected cardinality and target shard size, then use a stable function such as `CRC32(key) mod shard_count`. A client can still find a field or member directly, but whole-collection operations must visit and combine multiple shards.
+Sharding turns one logical collection into multiple physical keys. The application calculates which key holds a record, so it does not need to scan the entire dataset to find a field.
 
-The book's city-ID lookup example has about 320,000 records in one Hash and uses roughly 44 MB on a 64-bit machine. Splitting it into shards of 1,024 records, setting the old ziplist threshold to fit the longest value, and retaining compact encodings reduces that example to about 12 MB. The dataset and Redis version are historical; the roughly 70% saving is not a guarantee for another schema. Short values often benefit more because metadata is a larger share of each record.
+For dense, nearly sequential IDs, integer division can select a shard. Choose `shard_size = 1,000`. A record with ID `18,437` belongs to shard `18`, at local position `437`:
 
-`shard_size`, expected cardinality, and the hash function are part of the data layout. Changing one can move many members, so version the scheme and plan a copy, verification, and cutover before resharding. Numeric sharding fits dense, increasing IDs. Sparse random identifiers need a hash path so they do not create enormous, mostly empty numeric buckets. In the book's unique-visitor example, a nonnumeric prefix is added before the ID so the sharding helper treats it as a hash key rather than a sequential number.
+```text
+shard_id    = floor(18,437 / 1,000) = 18
+local_index = 18,437 mod 1,000     = 437
+```
 
-Hashes and Sets preserve operations on a known field or member. A global merge, cardinality, or set operation fans out across shards. ZSETs are harder: global `ZRANK`, `ZRANGE`, score range/count, and rank/score deletions need information from all shards. For a small bounded top or bottom list, auxiliary top/bottom ZSETs may be practical. Arbitrary global ranking usually loses the latency benefit. A sharded List also needs coordination across both ends and blocking semantics; the book defers a complete sharded List API to a later Lua example.
+The key could be `users:18` and the field `437`. The application computes both values to read or write the record directly. Every service that accesses this data must follow the same naming and ID convention.
 
-## Pack bits and bytes into Strings
+If IDs are UUIDs or sparse, dividing the ID can create many empty shards and a few oversized ones. In that case, use a stable hash of the ID to choose among a fixed set of shards. The hash function, shard count, and key encoding are part of the data schema: changing them moves many records. Version the layout and plan how to read both layouts, copy data, verify counts, and switch writes when resharding.
 
-Redis Strings support random byte access. `SETBIT`/`GETBIT` store flags by ID, while `SETRANGE`/`GETRANGE` write and read fixed-width records. A bitmap fits a dense, bounded ID domain; a huge sparse ID can make the key extend to a high offset even when few bits are set. Define byte order, bit numbering, and a maximum String size for the deployed release.
+In Redis Cluster, keys are assigned to slots. A multi-key operation or script can work only with keys allowed by the cluster's slot rules; if keys must share a slot, use a hash tag deliberately. Do not assume that multiple keys belonging to one application are updated atomically together.
 
-The book stores each sequential user's location in two bytes: the first is a country index, and the second is a state or province index in the corresponding table. Code `0` means “unknown”; real indexes are shifted up by one so the zero-filled bytes of a new String do not accidentally mean the first country. With `2^20` users per shard, the shard is `floor(user_id / 2^20)` and the record offset is `(user_id mod 2^20) × 2`; `SETRANGE` writes the two bytes. A full shard contains about 2 MiB of payload and avoids creating a separate key for every user.
+Sharding works best when the application usually accesses one record or a small known group. Global operations must fan out across shards and combine the results. Counting all members, merging Sets, or finding a system-wide top list requires a separate aggregation design. Many shards also change retry behavior, atomicity, and the consistency of an operation.
 
-Work through `user_id = 1,048,579`: since `2^20 = 1,048,576`, this user belongs to shard `1` at position `3` in that shard. Each record is two bytes, so its offset is `3 × 2 = 6`; read or write bytes at offsets `6` and `7`. The first ID in a shard starts at offset `0`, so division both selects a shard and preserves a contiguous layout. A large gap in IDs still requires the String to extend through that offset. This layout fits dense, nearly sequential IDs better than sparse random IDs.
+## A ZSET needs a separate design
 
-For a known group of IDs, batch `GETRANGE` calls at their offsets through a pipeline; the book groups requests in batches of 1,000 to limit round trips. A global aggregate reads consecutive blocks from each shard and decodes each byte pair, skipping uninitialized records or codes outside the valid tables. An auxiliary ZSET records the largest ID written so the scan knows the final shard or block. The book updates this watermark through a UUID-named temporary ZSET, merges it into the watermark with a `max` aggregate, then deletes the temporary key; the unique name prevents concurrent updates from sharing a temporary key. Reading only the offsets for a subset can beat a full scan, but cost grows with the subset and with round trips unless requests are batched. Packing reduces key/object overhead but makes the schema opaque: adding fields, changing code tables, distinguishing unknown values, and handling overflow need a versioned migration, round-trip checks, and a way to decode old records.
+A large ZSET might store rankings for every user. After splitting it into shards, `ZRANK` on each shard returns only a local rank. It cannot return the global rank until we calculate or combine scores across the relevant shards.
 
-## Aggregate across shards
+If the product needs only a few top items, a bounded auxiliary index may answer that query. If it needs an exact arbitrary rank, account for the cost of aggregation or maintaining a global structure. Before sharding, list the queries that must keep their meaning; memory savings may not justify a substantially different API.
 
-If counters live in multiple shards, reading and summing them can combine values from different moments. Writing one request to one shard also needs protection against duplicate retries. Periodic aggregation or an event stream may be a better fit. In Redis Cluster, a command is routed to the relevant slot and node; do not assume it provides global atomicity.
+## Use a bitmap when the ID domain is dense
 
-*Redis in Action*, chapter 9, pages 210–227, covers ziplist and intset, the cost of long compact collections, sharded Hashes and Sets, the limits of sharding ZSETs, and bit/byte packing in Strings. Historical thresholds and benchmark or memory-saving figures are Redis 2.6 examples, not current sizing guidance. Compare them with [Redis memory optimization](https://redis.io/docs/latest/management/optimization/memory-optimization/), [`CONFIG GET`](https://redis.io/docs/latest/commands/config-get/), [`OBJECT ENCODING`](https://redis.io/docs/latest/commands/object-encoding/), and [String commands](https://redis.io/docs/latest/develop/data-types/strings/).
+A bitmap stores a true-or-false state for each position. Redis provides commands such as `SETBIT`, `GETBIT`, and `BITCOUNT`; the data is stored in a String. If the largest ID is `m`, the bitmap needs bytes for every position from `0` through `m`, including bits that are unset. Its minimum size in bytes is:
+
+```text
+floor(m / 8) + 1
+```
+
+For example, if the largest ID is `1,048,579`, the bitmap needs `131,073` bytes, about `128 KiB`, before key-management and allocation overhead. This works well when the ID domain is bounded and most positions are meaningful. If only a few IDs are scattered across a very large range, the bitmap still extends to the highest position; a Set or another structure may fit better.
+
+Before using a bitmap, define how IDs map to bits, how bits are cleared, what an unset bit means, and how to stay within the String limit of the deployed release. One bit represents one flag. If each ID needs multiple states or metadata, compare a different schema instead of packing everything into one bit sequence.
+
+## Pack fixed-size records into a String
+
+If each ID has a few small, fixed-size fields, records can be placed consecutively in one String. Suppose each record uses `3` bytes. Local record `i` begins at offset `3 × i`; `SETRANGE` writes bytes at that offset and `GETRANGE` reads them. A shard can hold many consecutive records, avoiding a separate key for every record.
+
+Before writing code, define a layout table: which byte contains each field, byte order, the representation for an unknown value, and the schema version. Check every field's bounds; for example, one byte cannot represent every possible integer. If the schema changes, the reader needs a way to distinguish old and new records.
+
+Packing reduces keys and objects but makes data harder to inspect. Reading many scattered offsets can also cost more than reading one contiguous range. Pipelining sends many commands in fewer network trips, but it does not make them one atomic transaction. If an update must be atomic, design a server-side operation or a more suitable data model, and account for slot rules in Cluster.
+
+## Choose the layout from the queries
+
+Before optimizing, write down the operations the application must support and their acceptable cost. Sharded Hashes or Sets often fit ID lookups; bitmaps fit flags over a dense ID domain; packed Strings fit small, fixed records that can be addressed by offset. Each trades readability, update flexibility, and query cost for RAM.
+
+After choosing, measure on the target Redis release and configuration with production-like data. Compare peak memory, latency percentiles, fan-out cost, resharding time, and recovery complexity. If the benefit appears only in a small benchmark but makes the read or write path harder to understand, keep the simpler schema.
+
+References: *Redis in Action*, chapter 9, for compact representations, Hash/Set sharding, ZSETs, and bit/byte data; current Redis documentation on [memory optimization](https://redis.io/docs/latest/management/optimization/memory-optimization/), [`OBJECT ENCODING`](https://redis.io/docs/latest/commands/object-encoding/), [`MEMORY USAGE`](https://redis.io/docs/latest/commands/memory-usage/), [bitmaps](https://redis.io/docs/latest/develop/data-types/strings/bitmaps/), [Strings](https://redis.io/docs/latest/develop/data-types/strings/), and the [Cluster specification](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/).
 
 ## Check your understanding
 
-**Is a compact encoding always faster?** No. It uses less overhead, but updates to a large collection can cost more.
+**Do two Hashes with the same number of fields necessarily use the same RAM?** No. Value lengths, encoding, allocator, and release can all change the result.
 
-**What happens when an entry-count or value-length limit is crossed?** Redis converts the collection to a more general representation. Check the version's configuration and measure the conversion latency instead of only checking memory afterward.
+**Does sharding make a global `ZRANK` work automatically?** No. A shard returns a local rank; a global rank requires aggregation or a shared index.
 
-**Is a bitmap a good fit for a very large, sparse ID set?** Usually not. Unused gaps still occupy space up to the highest offset.
+**Is a bitmap a good fit for very sparse IDs?** Usually not. Its size grows with the highest position, not with the number of set bits.
 
-**Does sharding make updates to a logical object atomic?** No. Multiple buckets require multi-key work and add slot and coordination constraints.
-
-**Can a sharded ZSET keep serving `ZRANK` as before?** Do not assume so. A global rank requires combining information from shards or maintaining a bounded auxiliary index for a specific query.
+**Does pipelining make several commands atomic?** No. Pipelining reduces network trips. Atomicity needs another mechanism and must follow slot rules in Cluster.

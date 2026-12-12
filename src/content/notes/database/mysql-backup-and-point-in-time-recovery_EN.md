@@ -105,6 +105,8 @@ Retention must satisfy the PITR window, maximum replica lag, time to create a ne
 
 The log contains events/positions, GTIDs, timestamps, and row/statement representations depending on format. Timestamps help narrow the search; event positions or GTID boundaries are usually more useful for exact stopping. Row-based events are not always readable SQL. Before replay, identify the timezone, transaction boundaries, database filters, and required privileges.
 
+**Use time and positions for different jobs:** in MySQL 8.4, `--start-datetime` and `--stop-datetime` use the local time zone of the machine running `mysqlbinlog`. Use them to inspect a short interval and locate the faulty event; do not use them as the final replay boundaries because the MySQL manual warns they can miss events. Once you find the event and its file/position, replay from the backup coordinate with `--start-position` and stop before the bad event with `--stop-position`. The stop position is a byte offset: events starting at or after it are excluded, but an event that starts earlier and ends at or beyond the offset is still processed. To omit a faulty event, stop at its starting position. With multiple files, the target coordinate belongs to the final file in the sequence.
+
 ## PITR example: an accidental table drop
 
 Suppose a tested full backup at 01:00 exists, binlogs have been archived continuously through 14:00, and the accidental drop happened at 13:42. Do not immediately restore over the primary. Create an isolated instance with a compatible major version/configuration, restore the 01:00 copy, verify its coordinate, replay the binary log up to just before the drop transaction, and stop.

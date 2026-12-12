@@ -9,7 +9,7 @@ seriesOrder: 11
 tags: ["topological-sort", "scc", "dag", "kahn", "tarjan"]
 description: "Order dependencies in a DAG, then group directed cycles into strongly connected components."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Deployment needs a finished build; a build needs source and dependencies. An edge u→v says u must come before v. A topological order arranges all vertices so these constraints hold. It exists exactly for directed acyclic graphs, or DAGs.
@@ -62,6 +62,21 @@ When low[u]==disc[u], no connection requires u's group to stay open with a verte
 {"id":"tarjan-scc","preset":"normal"}
 ```
 
+### Follow an edge into an already finalized SCC
+
+Consider edges `0→1`, `1→0`, `2→3`, `3→2`, and `3→1`, with DFS starting vertices in the order `0,1,2,3`. Vertices 0 and 1 are finalized before DFS starts at 2:
+
+| Event | SCC stack | Result |
+| --- | --- | --- |
+| Enter 0, then 1 | `[0,1]` | `disc[0]=0`, `disc[1]=1` |
+| 1 sees `1→0`; 0 is still on the stack | `[0,1]` | `low[1]=disc[0]=0` |
+| 1 returns; 0 has `low[0]=disc[0]` | `[]` | Pop 1 and 0; finalize `{0,1}` |
+| DFS later enters 2, then 3; 3 sees `3→2` | `[2,3]` | 2 is open, so `low[3]=disc[2]=2` |
+| 3 sees `3→1` | `[2,3]` | 1 has left the stack; ignore this edge when updating low |
+| 2 finishes with `low[2]=disc[2]` | `[]` | Pop 3 and 2; finalize `{2,3}` |
+
+Edge `3→1` does not merge the groups into one SCC: `{2,3}` can reach `{0,1}`, but there is no path back. If `disc[1]` lowered `low[3]` after 1 had been popped, the algorithm could incorrectly leave `{2,3}` open. The “still on the SCC stack” condition distinguishes a return path into the unfinished region from an edge to a completed result.
+
 Kosaraju separates the task into two passes: DFS the original graph for finish order, reverse all edges, then DFS in decreasing finish order. Each second-pass traversal collects one SCC. This also costs O(V+E), but storing the reverse graph needs edge storage in addition to the O(V) arrays.
 
 ```note-visualization
@@ -71,3 +86,8 @@ Kosaraju separates the task into two passes: DFS the original graph for finish o
 **Check:** What does an incomplete Kahn output prove? Which SCCs occur in the example? Can an edge to a finalized SCC lower low in this Tarjan version?
 
 **Answers:** It proves a cycle remains, not that every unprocessed vertex belongs to one. The example has {0,1} and {2,3}, condensed to one directed edge. An edge to a closed component does not lower low because that component is outside the stack awaiting grouping. Distinguishing the SCC stack from the call stack is essential when simulating Tarjan.
+
+## References
+
+- MIT OpenCourseWare, [6.006 Fall 2011, Lecture 14: Depth-First Search and Topological Sort](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/e59f8a55929028498953691891229a17_MIT6_006F11_lec14.pdf): DFS edge classes, cycle detection, and the proof that reversed finish order is topological.
+- Robert Tarjan, [“Depth-First Search and Linear Graph Algorithms”](https://epubs.siam.org/doi/10.1137/0201010), *SIAM Journal on Computing*, 1972, strong-connectivity section: lowlink, SCC stack, component-root condition, and linear-time bound.

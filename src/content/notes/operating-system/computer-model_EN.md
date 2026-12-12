@@ -3,7 +3,7 @@ title: "How a Computer Works: From Programs to Hardware"
 category: "Operating System"
 tags: ["computer architecture", "operating system", "fundamentals"]
 description: "Follow a program through software and hardware layers to understand where the operating system fits."
-updated: 2026-10-16
+updated: 2026-10-27
 translationKey: "operating-system/computer-model"
 ---
 
@@ -34,6 +34,8 @@ Layers give each component a relatively stable contract. A program calls `read`;
 The CPU executes machine instructions. RAM holds data and instructions in use. Storage devices retain data after shutdown. Network devices move data between machines. Each type has its own speed, access method, limits, and failure modes.
 
 A modern machine may have multiple CPU cores, several cache levels, multiple storage devices, and many processes running at once. Hardware provides the ability to run in parallel, but programs and the operating system must coordinate how to use it. If two processes write to the same data without synchronization rules, faster hardware does not make the result correct.
+
+One foundational idea in a modern computer is the **stored program**: a program's instructions are stored as data in memory so the CPU can fetch them using the PC and execute them. This lets the same hardware run many different programs. When a diagram draws code and data in separate regions, that is often a teaching aid; it does not mean physical RAM is always split into two independent memories. The CPU's instruction fetch, register loads, processing, and result writeback are developed in the [ISA note](/en/notes/operating-system/instruction-set-architecture/).
 
 ## The operating system manages resources and provides an interface
 
@@ -80,6 +82,12 @@ When diagnosing a problem, ask which layers the operation passes through and whi
 **Are the kernel and desktop interface the same thing?** Not necessarily. The desktop interface is usually made of programs that run above the kernel.
 
 **If a system call succeeds, is the data certainly durable on the SSD?** Not enough information to conclude that; the exact meaning depends on the operation and its synchronization contract.
+
+**Why does a stored program let one machine run different applications?** The CPU fetches instructions from memory through the PC; loading a different program changes the instruction sequence it executes without changing the underlying hardware.
+
+## Sources
+
+- *Inside the Machine*, Chapter 1, “The Stored-Program Computer” (print pp. 4–6; PDF pp. 26–28), introduces programs stored in memory and distinguishes the code/data diagram from their organization in main memory. This note uses that idea as a bridge between software and hardware.
 
 ## Further reading
 

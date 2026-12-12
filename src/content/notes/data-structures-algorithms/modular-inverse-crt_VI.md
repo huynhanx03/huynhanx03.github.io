@@ -9,7 +9,7 @@ seriesOrder: 3
 tags: ["number-theory", "modular-inverse", "extended-euclid", "crt"]
 description: "Khi nào được chia trong modulo và cách ghép nhiều điều kiện phần dư."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Để giải `3x≡1 (mod 7)`, ta có thể thử các phần dư và thấy x=5. Nhưng với modulus lớn, thử từng số không còn hợp lý. Extended Euclid cho một cách trực tiếp; cùng công cụ ấy còn ghép được thông tin kiểu “chia 3 dư 2, chia 5 dư 3”.
@@ -59,6 +59,8 @@ Nếu `g=gcd(a,m)>1`, phương trình có nghiệm khi và chỉ khi g chia b. �
 
 Ví dụ `6x≡9 (mod 15)`: g=3 chia 9, nên giải `2x≡3 (mod 5)`. Nghịch đảo của 2 là 3, cho x≡4 modulo 5. Trên miền 0..14 có ba nghiệm 4,9,14. Như vậy “2 không đảo được trong modulo 6” và “một phương trình có hệ số không đảo được vẫn có nghiệm” không hề mâu thuẫn; đích b khác nhau và modulus sau rút gọn cũng khác.
 
+Khi có nghiệm, đây luôn là **g** nghiệm khác nhau modulo m: giải được một nghiệm `x₀` modulo `m/g`, rồi lấy `x₀+t(m/g)` với `t=0,...,g−1`. Ở ví dụ trên, x₀=4, m/g=5 nên các nghiệm modulo 15 là 4,9,14.
+
 ## Ghép hai điều kiện bằng một ẩn phụ
 
 Xét `x≡2 (mod 3)` và `x≡3 (mod 5)`. Điều kiện đầu cho `x=2+3k`. Thay vào điều kiện hai: `3k≡1 (mod 5)`. Nhân nghịch đảo 2 của 3, ta được k≡2 và x≡8 modulo 15. Kiểm tra 8 chia 3 dư 2, chia 5 dư 3.
@@ -81,6 +83,25 @@ Nghiệm ghép được xác định theo `lcm(m₁,m₂)=m₁·(m₂/g)`, khôn
 
 Với nhiều điều kiện, giữ một cặp “nghiệm hiện tại, modulus hiện tại”, ghép từng điều kiện mới và dừng ngay nếu vô nghiệm. Sau mỗi lần ghép, invariant là cặp ấy mô tả đúng tất cả nghiệm của các điều kiện đã xử lý. Không cần giả sử mọi modulus đều nguyên tố hay đôi một nguyên tố cùng nhau nếu hàm ghép xử lý trường hợp tổng quát.
 
+Có thể viết một bước ghép thành giả mã sau. `normalize(z,n)` trả đại diện trong `[0,n)`; phép toán được hiểu là toán học chính xác, chưa phải Go `int64` an toàn:
+
+```text
+merge(r, M, s, n):               # x ≡ r (mod M), x ≡ s (mod n)
+    g = gcd(M, n)
+    delta = s - r
+    if delta % g != 0: return inconsistent
+    n2 = n / g
+    if n2 == 1:
+        k = 0                     # reduced congruence has no restriction
+    else:
+        u = inverse(M / g, n2)    # gcd(M/g, n/g) = 1
+        k = normalize((delta / g) * u, n2)
+    L = M * n2                    # lcm(M, n)
+    return normalize(r + M*k, L), L
+```
+
+Trong ví dụ modulo 4 và 6, `g=2`, `delta=2`, `n2=3`; nghịch đảo của `4/2=2` modulo 3 là 2, nên `k=2`, `L=12`, kết quả là 9. Nếu thay số dư 3 bằng 2, `delta=1` không chia hết cho 2 nên dừng trước khi tính nghịch đảo. Sau nhiều lần ghép, cặp trả về tiếp tục làm đầu vào cho lần kế tiếp.
+
 Trong Go, cả `r₂−r₁`, phép nhân với nghịch đảo, `m₁*k` và modulus mới đều có thể tràn. Chia g trước khi nhân giảm một phần nguy cơ nhưng không bảo đảm toàn miền. Chuẩn hóa phần dư âm sau tính toán và kiểm tra độ lớn hoặc dùng math/big. Khi modulus rút gọn bằng 1, điều kiện k không còn ràng buộc; không gọi một API nghịch đảo vốn từ chối modulus 1 rồi kết luận hệ vô nghiệm.
 
 ## Tự kiểm tra
@@ -88,8 +109,9 @@ Trong Go, cả `r₂−r₁`, phép nhân với nghịch đảo, `m₁*k` và mo
 1. Tìm nghịch đảo của 7 modulo 26 bằng một đẳng thức Bézout.
 2. Hệ dư 1 modulo 4 và dư 3 modulo 6 có các nghiệm nào trong 0..23?
 3. Vì sao `6x≡9 (mod 15)` có nghiệm nhưng `6x≡8 (mod 15)` không?
+4. Trong bước ghép `x≡1 (mod 4)` với `x≡3 (mod 6)`, vì sao modulus mới là 12 chứ không phải 24?
 
-**Đối chiếu:** (1) `−11·7+3·26=1`, nên nghịch đảo là 15. (2) x≡9 modulo 12, nên 9 và 21. (3) gcd là 3; 3 chia 9 nhưng không chia 8. Phương trình đầu rút thành x≡4 modulo 5, không phải một nghiệm duy nhất modulo 15.
+**Đối chiếu:** (1) `−11·7+3·26=1`, nên nghịch đảo là 15. (2) x≡9 modulo 12, nên 9 và 21. (3) gcd là 3; 3 chia 9 nhưng không chia 8. Phương trình đầu rút thành x≡4 modulo 5, không phải một nghiệm duy nhất modulo 15. (4) Hai modulus có gcd 2 nên nghiệm lặp lại sau `lcm(4,6)=4·(6/2)=12`; tích 24 chỉ đúng nếu chúng nguyên tố cùng nhau.
 
 ## Tài liệu
 

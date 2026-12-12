@@ -9,7 +9,7 @@ seriesOrder: 28
 tags: ["string", "rolling-hash", "rabin-karp", "collision"]
 description: "Polynomial prefix hashes, constant-time substring fingerprints, and the limits imposed by collisions."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Comparing millions of substring pairs character by character can cost more than the rest of an algorithm. Rolling hash assigns a number to each substring as a quick filter: different hashes prove different content; equal hashes mean the content **might** be equal. These implications are not symmetric.
@@ -48,6 +48,12 @@ The Go function needs prefix/power tables covering the string, a positive modulu
 
 Building both tables takes O(n) time/memory; one substring query takes O(1) machine operations under these arithmetic assumptions. Indices are byte offsets. For rune-based text, construct and query a consistent rune sequence; do not mix a pattern's byte length with rune ranges.
 
+Adjacent windows can also be scanned while keeping only one current hash. For a length-m window with hash h, remove its left byte `v_left` at coefficient `B^(m−1)`, then append `v_new` on the right:
+
+`h_next = (((h − v_left·B^(m−1)) mod M)·B + v_new) mod M`.
+
+For `abc` with B=10 and M=101, the hash is 22. Slide to `bcd`: remove `1·100`, leaving 23 (the hash of `bc`); multiply by 10 and add 4 to get `234 mod 101 = 32`. This uses O(1) extra memory for a window scan; prefix hashes are more convenient when many arbitrary substrings must be queried.
+
 ## Use hashes as a matching filter
 
 For a length-m pattern, compare its hash with every length-m text window. There are n−m+1 windows when m≤n. Preprocessing and fingerprint comparison take O(n+m) operations in the constant-time arithmetic model. Prefix scanning itself does not need an expected-time assumption.
@@ -58,7 +64,11 @@ Accepting every equal-hash window can report false matches. For certainty, compa
 {"id":"hash-window","preset":"normal"}
 ```
 
-Two well-chosen hashes make simultaneous collisions less likely but do not prove equality. Multiplying two collision probabilities requires an independence model; using two moduli alone does not establish it. Adversaries knowing fixed parameters can exploit structure. Randomizing the base at runtime can support an appropriate fixed-input model; KMP/Z provide exact matching with no fingerprint risk.
+Two well-chosen hashes make simultaneous collisions less likely but do not prove equality. Multiplying two collision probabilities requires an independence model; using two moduli alone does not establish it.
+
+A concrete bound is possible after stating a random model: map bytes to coefficients in [1,256], choose prime M>256, then choose B uniformly from the field modulo M **after the data is fixed**. Two different length-m strings give a nonzero difference polynomial of degree at most m−1; such a polynomial has at most m−1 roots in the field. A fixed pair therefore collides with probability at most `(m−1)/M`. Across q fixed window comparisons, the union bound gives at most `q(m−1)/M` for one or more collisions (capped at 1). This bound depends on those assumptions; input chosen after learning B is not fixed in this model.
+
+Adversarial input can exploit known fixed parameters. Randomizing the base supports the stated fixed-input model, while comparing actual bytes removes false positives; KMP/Z provide exact matching without relying on fingerprints.
 
 ## Repeated substrings and common lengths
 

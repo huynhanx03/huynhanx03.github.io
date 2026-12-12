@@ -3,7 +3,7 @@ title: "Lock và mutex: bảo vệ invariant dùng chung"
 category: "Operating System"
 tags: ["concurrency", "lock", "mutex", "synchronization"]
 description: "Dùng mutual exclusion đúng cách, tránh race, lock quá rộng và các lỗi vòng đời khóa."
-updated: 2026-10-16
+updated: 2026-10-27
 translationKey: "operating-system/locks-and-mutexes"
 ---
 
@@ -12,6 +12,8 @@ Mutex cho phép tối đa một thread sở hữu lock tại một thời điể
 Trong POSIX, mutex phải được khởi tạo trước khi dùng (initializer tĩnh hoặc `pthread_mutex_init`) và chỉ hủy bằng `pthread_mutex_destroy` khi không còn thread nào giữ, chờ hoặc dùng nó trong thao tác đồng bộ; [POSIX quy định hủy mutex đang được tham chiếu là undefined behavior](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_destroy.html). Kiểm tra mã trả về của init/lock/unlock; wrapper chỉ `assert` phù hợp với chương trình mà dừng hẳn khi lỗi là lựa chọn chấp nhận được. `trylock` trả ngay nếu lock đang bận; `timedlock` chờ tới thời hạn. Chúng có trường hợp dùng nhưng không nên thay thế lock thông thường nếu không có lý do rõ.
 
 Đánh giá một lock cần nhìn ba mặt: **correctness** (có loại trừ tương hỗ không), **fairness** (thread có thể đói vô hạn không) và **performance**. Đo riêng trường hợp không contention, nhiều thread tranh trên một CPU, và nhiều CPU tranh cùng lock; một lock có fast path tốt vẫn có thể rất tốn khi contention cao.
+
+API mutex chỉ cam kết hành vi đồng bộ hóa, không buộc thư viện phải dùng một thuật toán chờ cụ thể. Implementation có thể xử lý trường hợp không contention bằng thao tác atomic, rồi chuyển sang spin hoặc ngủ khi có waiter. Đừng dựa vào chi tiết nội bộ của một phiên bản runtime nếu chương trình cần tính portable.
 
 ## Bảo vệ invariant, không chỉ dòng ghi
 
@@ -66,6 +68,12 @@ Mutex biểu diễn quyền sở hữu độc quyền; thread thường lock r�
 
 **Lock bảo vệ biến nhưng không bảo vệ invariant liên quan thì cấu trúc đã an toàn?** Chưa; invariant phải được cập nhật/quan sát như một đơn vị logic.
 
+## Nguồn đối chiếu
+
+- *Operating Systems: Three Easy Pieces*, chương 27, §27.3 (PDF được cung cấp trang 303–305): mutex lock/unlock, khởi tạo/hủy, kiểm tra mã lỗi và try/timed lock.
+- *Operating Systems: Three Easy Pieces*, chương 28, §§28.1–28.4 và 28.12–28.16 (PDF310–313,322–328): mutual exclusion, fairness, hiệu năng khi contention, spin so với chờ trong hàng đợi.
+- [POSIX.1-2024: mutex initialization](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_init.html), [lock/unlock](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_lock.html), và [destroy](https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_mutex_destroy.html): lifecycle và hợp đồng các hàm POSIX.
+
 ## Đọc tiếp
 
-Khi thread cần đợi một điều kiện như “queue không rỗng”, condition variable phối hợp với mutex hiệu quả hơn polling.
+Muốn xem spin, futex và sleep/wakeup phối hợp ra sao, đọc [cách mutex xử lý contention](../lock-implementation-spin-wait/). Khi thread cần đợi một điều kiện như “queue không rỗng”, condition variable phối hợp với mutex hiệu quả hơn polling.

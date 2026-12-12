@@ -9,7 +9,7 @@ seriesOrder: 2
 tags: ["big-o", "complexity", "amortized-analysis", "go"]
 description: "Choose an input-size model, distinguish asymptotic bounds and cases, and analyze loops, recursion, amortization, and space."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-29
 ---
 
 Finding a maximum requires reading a whole sequence; searching a sorted sequence can eliminate half at each step. Growing input from a thousand to a million elements separates these growth patterns more clearly than one measurement on a small example. Complexity analysis describes that difference without tying the algorithm to a particular CPU.
@@ -85,6 +85,29 @@ Sequential fragments add costs: Θ(n)+Θ(n²) becomes Θ(n²) when only growth m
 
 Recursion requires counting calls and work outside them. `T(n)=T(n−1)+Θ(1)` gives Θ(n); merge sort's `T(n)=2T(n/2)+Θ(n)` has about log n levels with linear aggregate work each, yielding Θ(n log n). [Divide and conquer](/en/notes/data-structures-algorithms/divide-and-conquer/) develops call trees and Master theorem limits.
 
+## When loops form a harmonic sum
+
+Consider an inner loop that visits only multiples of `i`:
+
+```text
+for i = 1..n:
+    for j = i, 2i, 3i, ... while j <= n:
+        do O(1) work
+```
+
+For each `i`, the inner loop runs `floor(n/i)` times. The total is
+
+```text
+T(n) = floor(n/1) + floor(n/2) + ... + floor(n/n)
+     = Σ(i=1..n) floor(n/i)
+```
+
+For n=12, that is `12+6+4+3+2+2+1+1+1+1+1+1 = 35` iterations. Let `Hₙ = 1 + 1/2 + ... + 1/n`. Each term is at most `n/i`, so `T(n) ≤ nHₙ = O(n log n)`. For `i ≤ n/2`, `floor(n/i) ≥ n/(2i)`; summing those terms gives a lower bound of `Ω(n log n)`. Therefore the total is `Θ(n log n)`, even though the code does not visit every pair `(i,j)`. Equivalently, it counts positive integer pairs where `i` divides `j` and `j ≤ n`.
+
+Prime-sieve analysis uses a related sum, but the marking loop runs only when `p` is prime. For a prime `p`, starting at `p²` leaves on the order of `n/p` multiples to mark. Total marking work has the form `n × Σ(1/p)` over primes `p ≤ √n`. A number-theoretic result says the reciprocal-prime sum through x grows as `log log x`; therefore the Sieve of Eratosthenes takes `Θ(n log log n)`, plus `O(n)` to initialize the array. This is why two loops do not automatically mean `O(n²)`: only some outer values activate the inner loop, and the work must be summed over primes. [Prime numbers and factorization](/en/notes/data-structures-algorithms/primes-factorization-divisors/) explains the sieve itself.
+
+The estimate `Σ_{p≤x} 1/p = Θ(log log x)` is a number-theoretic result used here; it does not follow from loop counting alone. VNOI points to Mertens' theorem. A proof of the sieve bound must cite this result or establish a suitable bound separately.
+
 ## Amortization analyzes a sequence
 
 Suppose dynamic-array capacities grow 1,2,4,8,… and full arrays are doubled and copied. Across n insertions, copies sum to a geometric series `1+2+4+...<2n`. Adding n new-element writes keeps the whole sequence O(n), or amortized O(1) per append.
@@ -116,6 +139,14 @@ This table uses tight typical forms; a loose O(n²) bound does not force actual 
 
 ## Check your understanding
 
-**1.** How many iterations does `i=1; i<n; i*=3` take? **2.** What costs r rows of c columns? **3.** Why is every append not worst-case constant?
+**1.** How many iterations does `i=1; i<n; i*=3` take? **2.** What costs r rows of c columns? **3.** Why is every append not worst-case constant? **4.** How many total iterations does an inner loop over multiples of `i` perform?
 
-**Explanation:** For n>1 without arithmetic overflow, i takes powers 3^k<n, giving ceil(log₃n) iterations and Θ(log n). Fixed-width overflow needs separate handling; mathematical analysis does not repair it. Visiting every matrix cell is Θ(rc) for constant work per cell. Some appends allocate/copy linearly; constant amortized cost belongs to a whole sequence under the growth model. Report time, auxiliary space, and input mutation together.
+**Explanation:** For n>1 without arithmetic overflow, i takes powers 3^k<n, giving ceil(log₃n) iterations and Θ(log n). Fixed-width overflow needs separate handling; mathematical analysis does not repair it. Visiting every matrix cell is Θ(rc) for constant work per cell. Some appends allocate/copy linearly; constant amortized cost belongs to a whole sequence under the growth model. The multiples loop totals `Σ(i=1..n) floor(n/i)=Θ(n log n)`, not `Θ(n²)`. Report time, auxiliary space, and input mutation together.
+
+## Further reading
+
+- [MIT 6.006, Recitation 1](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r01/): asymptotic definitions, input size, and the Word-RAM model.
+- [MIT 6.006, Lecture 2](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec2/) and [Recitation 2](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r02/): dynamic-array resizing, amortized append, and shrinking costs.
+- [Go specification — Appending and copying slices](https://go.dev/ref/spec#Appending_and_copying_slices): the `append` contract; the specification does not require a fixed capacity-growth factor.
+- [Go runtime — slice growth](https://go.dev/src/runtime/slice.go): how the runtime currently allocates backing arrays and copies elements; this implementation detail is not a capacity promise across releases.
+- [VNOI Wiki — Time complexity](https://wiki.vnoi.info/vi/algo/basic/computational-complexity): harmonic sums, Sieve of Eratosthenes analysis, and the practical effect of constants (in Vietnamese).

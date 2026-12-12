@@ -9,7 +9,7 @@ seriesOrder: 12
 tags: ["bridge", "articulation-point", "low-link", "dfs"]
 description: "Từ thời điểm DFS suy ra cạnh hoặc đỉnh nào làm đồ thị mất kết nối."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Trong một mạng vô hướng, một tuyến nối bị hỏng có thể chia mạng thành hai phần; một nút trung chuyển bị hỏng cũng có thể gây điều tương tự. Ta gọi cạnh kiểu thứ nhất là cầu, đỉnh kiểu thứ hai là đỉnh khớp. Cụ thể, xóa cạnh cầu làm tăng số thành phần liên thông; xóa đỉnh khớp cùng mọi cạnh kề cũng làm số thành phần tăng.
@@ -23,6 +23,8 @@ Khi vào đỉnh `u`, gán thời điểm `tin[u]` và khởi tạo `low[u]=tin[
 Hãy hình dung cắt cạnh cây nối `u` với con `v`. Mọi đỉnh trong cây con `v` vẫn nối với nhau qua cây DFS. Câu hỏi duy nhất là có đường nào ra phần phía trên bằng một cạnh khác không. Low cô đọng thông tin ấy thành việc có chạm được chính `u` hoặc tổ tiên của `u` hay không.
 
 Trong đồ thị vô hướng, hai bản ghi adjacency của cạnh cây không phải hai đường độc lập. Khi ở `v`, phải bỏ đúng **ID cạnh** vừa đi từ cha xuống. Nếu chỉ bỏ `neighbor==parent`, code sẽ bỏ cả một cạnh song song thật sự khác và mất thông tin về đường thay thế.
+
+Ví dụ chỉ có hai đỉnh 0 và 1 nhưng có hai cạnh song song `e0`, `e1`. Nếu DFS đi từ 0 sang 1 bằng `e0`, tại 1 ta bỏ qua đúng `e0`; `e1` vẫn là một đường quay về 0. Vì vậy `tin[0]=0`, `tin[1]=1`, `low[1]=0`, và `low[1]>tin[0]` là sai: `e0` không phải cầu. Nếu bỏ mọi cạnh có đầu kia là cha 0, ta cũng bỏ nhầm `e1`, đặt `low[1]=1` và báo cầu sai.
 
 ## Vì sao cầu dùng dấu lớn hơn nghiêm ngặt?
 
@@ -59,3 +61,8 @@ Mỗi bản ghi kề xử lý một lần; thời gian `O(V+E)`, các mảng và
 **Tự kiểm tra:** low của 3 trong ví dụ bằng bao nhiêu? Vì sao cầu dùng `>` còn khớp dùng `>=`? Gốc có bậc 5 luôn là khớp không?
 
 **Giải thích:** low của 3 là 3 vì không có cạnh ngược. Khi bỏ cạnh, đường quay lại chính cha còn cứu kết nối; khi bỏ đỉnh cha, đường ấy cũng bị xóa. Gốc bậc 5 có thể chỉ có một con DFS nếu các nhánh nối với nhau, nên phải đếm con DFS chứ không đếm bậc.
+
+## Nguồn tham khảo
+
+- Robert Tarjan, [“Depth-First Search and Linear Graph Algorithms”](https://epubs.siam.org/doi/10.1137/0201010), *SIAM Journal on Computing*, 1972, mục về biconnectivity: DFS lowpoint, điều kiện đỉnh khớp `low[child] >= tin[parent]`, xử lý từng thành phần và cận tuyến tính.
+- Robert Tarjan, [“A Note on Finding the Bridges of a Graph”](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1974/29303.html), UC Berkeley Technical Report ERL-M427, 1974: chứng minh cạnh cây là cầu khi không có cạnh nào nối cây con của nó ra phần còn lại; bài này diễn đạt điều kiện thoát ấy bằng low-link trên cây DFS.

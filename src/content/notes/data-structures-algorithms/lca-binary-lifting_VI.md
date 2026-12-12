@@ -9,12 +9,12 @@ seriesOrder: 23
 tags: ["tree", "lca", "binary-lifting", "ancestor"]
 description: "Tiền xử lý các tổ tiên cách 1, 2, 4 bước để trả truy vấn LCA và khoảng cách trên cây."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Hai file ở hai thư mục con có một thư mục chung gần nhất chứa cả hai. Trên cây có gốc, ý tưởng ấy là LCA của hai nút `u,v`: nút sâu nhất nằm trên cả hai đường từ gốc tới chúng. Lần theo cha từng bước trả được đáp án, nhưng trên cây dây dài `n`, một truy vấn có thể mất `O(n)`.
 
-Binary lifting chuẩn bị những lần nhảy 1, 2, 4, 8 cạnh. Một khoảng cách nguyên là tổng các lũy thừa hai, nên không cần đi từng cạnh. Bài này dùng cây cố định, gốc cố định và nhiều truy vấn; không đưa thay đổi cấu trúc cây vào cùng mô hình.
+Binary lifting chuẩn bị những lần nhảy 1, 2, 4, 8 cạnh. Một khoảng cách nguyên là tổng các lũy thừa hai, nên không cần đi từng cạnh. Phần chính dùng cây cố định, gốc cố định và nhiều truy vấn. Cuối bài có một biến thể riêng cho trường hợp cây chỉ lớn thêm bằng cách gắn lá.
 
 ## Xây bảng từ cha trực tiếp
 
@@ -93,10 +93,75 @@ Thay gốc theo query làm câu trả lời LCA đổi; LCA theo gốc tiền x�
 
 DFS đệ quy trên cây rất sâu dùng nhiều stack; BFS/stack tường minh giúp kiểm soát việc duyệt. Nếu chỉ có vài query hoặc cây nhỏ, đi cha trực tiếp có thể đơn giản hơn chi phí xây bảng.
 
+## Khi cây chỉ thêm lá: một con trỏ jump mỗi nút
+
+Bảng `up[k][v]` lưu nhiều tổ tiên cho mỗi nút, nên cần `O(n log n)` bộ nhớ. Nếu cây được xây dần bằng cách thêm lá, có thể dùng một con trỏ `jump` cho mỗi nút. Cấu trúc này giữ `parent`, `depth` và `jump`; một lần thêm lá chỉ tạo một nút mới, không sửa các nút cũ. Đây là cấu trúc cho cây hiện tại, không lưu các phiên bản lịch sử như persistent data structure.
+
+Gốc tự trỏ qua `jump`. Với nút mới `leaf` có cha `p`, so sánh độ dài hai bước nhảy liên tiếp của `p`:
+
+Đoạn code giả định `p` khác `nil` và đã có `Parent`, `Depth`, `Jump` hợp lệ. Gốc được khởi tạo đúng như dưới đây; mọi lời gọi `AncestorAtDepth` phải nhận độ sâu đích trong `[0, u.Depth]`, còn hai nút của `LCAWithJumps` phải thuộc cùng một cây có gốc. Code bỏ qua kiểm tra hợp đồng để làm rõ quy tắc nhảy; API nhận dữ liệu ngoài nên kiểm tra các điều kiện này trước khi gọi.
+
+```go
+type Node struct {
+	Depth  int
+	Parent *Node
+	Jump   *Node
+}
+
+func AddLeaf(p *Node) *Node {
+	leaf := &Node{Depth: p.Depth + 1, Parent: p}
+	if p.Depth-p.Jump.Depth == p.Jump.Depth-p.Jump.Jump.Depth {
+		leaf.Jump = p.Jump.Jump
+	} else {
+		leaf.Jump = p
+	}
+	return leaf
+}
+
+func AncestorAtDepth(u *Node, targetDepth int) *Node {
+	for u.Depth > targetDepth {
+		if u.Jump.Depth < targetDepth {
+			u = u.Parent
+		} else {
+			u = u.Jump
+		}
+	}
+	return u
+}
+
+func LCAWithJumps(u, v *Node) *Node {
+	if u.Depth < v.Depth {
+		u, v = v, u
+	}
+	u = AncestorAtDepth(u, v.Depth)
+	for u != v {
+		if u.Jump == v.Jump {
+			u, v = u.Parent, v.Parent
+		} else {
+			u, v = u.Jump, v.Jump
+		}
+	}
+	return u
+}
+```
+
+Khởi tạo gốc bằng `root.Parent=nil`, `root.Depth=0`, `root.Jump=root`. Với cây `0→{1,2}`, `1→{3,4}`, các nút 3 và 4 cùng có cha 1, cùng độ sâu 2, và cùng `jump=1`. Vì hai con trỏ jump trùng nhau, truy vấn `LCAWithJumps(3,4)` đi từng bước cha lên 1. Với `LCAWithJumps(3,2)`, trước hết nâng 3 về độ sâu 1, rồi hai nút cùng đi lên gốc 0.
+
+Quy tắc cập nhật có thể nhìn qua độ dài bước nhảy. Đặt `d = depth[p] - depth[p.jump]`. Nếu bước nhảy trước đó cũng dài `d`, lá mới nhảy tới `p.jump.jump`, qua `2d+1` cạnh; nếu không, nó trỏ ngay tới `p`. Điều kiện này duy trì cách phân nhóm các đoạn đường theo biểu diễn skew-binary. Nhờ đó, khi tìm tổ tiên, ta đi theo `jump` nếu nó không vượt quá độ sâu đích; nếu nó đi quá, ta chỉ lùi một cạnh qua `parent`. Khi hai nút cùng độ sâu có `jump` khác nhau, cả hai có thể nhảy qua các đoạn riêng mà vẫn tiến dần tới LCA; khi `jump` bằng nhau, bước nhảy chung có thể đã nằm trên hoặc qua LCA, nên ta lùi mỗi nút một cạnh để không vượt qua điểm gặp đầu tiên. Bài của Myers chứng minh số bước tìm tổ tiên là `O(log n)`; VNOI cũng trình bày LCA theo các con trỏ này trong `O(log n)`.
+
+Mỗi lần thêm một lá tốn `O(1)` thời gian và một nút bộ nhớ; truy vấn tổ tiên hoặc LCA tốn `O(log n)`. Bài VNOI cũng mô tả xóa lá bằng cách hoàn tác lần thêm gần nhất; đoạn code trên chỉ cài đặt thêm lá, không quản lý danh sách con hay thao tác xóa. Trong Go, bỏ liên kết có thể là `O(1)`, nhưng thời điểm thu hồi bộ nhớ do garbage collector quyết định. Cấu trúc không hỗ trợ đổi cha tùy ý, xóa nút trong, đổi gốc hoặc mọi kiểu cập nhật cạnh. Nếu cần duyệt danh sách con, phải lưu thông tin cạnh riêng. Quy tắc `jump` khó tự chứng minh hơn bảng `2^k`, nên với cây cố định, bảng chuẩn phía trên thường dễ triển khai và rà lỗi hơn.
+
 **Tự kiểm tra:** hàng `up[1]` của cây ví dụ là gì? Vì sao không nhảy khi hai tổ tiên bằng nhau? Khoảng cách 3 tới 2 bằng bao nhiêu?
 
 **Giải thích:** hàng đó là `[-1,-1,-1,0,0]`. Một tổ tiên chung ở bước lớn có thể nằm trên đáp án, nên cần giữ hai nhánh khác nhau và giảm bước. Khoảng cách bằng `2+1-2*0=3`, theo đường 3→1→0→2. Tách đường tại LCA vừa chứng minh công thức vừa chỉ ra vì sao trừ phần từ gốc đến LCA hai lần.
 
-*Đọc thêm: [VNOI — LCA](https://wiki.vnoi.info/vi/algo/data-structures/lca), [VNOI — binary lifting](https://wiki.vnoi.info/vnoi-magazine/2023/binary-lifting).*
+**Tự kiểm tra biến thể:** khi thêm lá có cha `p`, khi nào `leaf.Jump` trỏ tới `p`, khi nào trỏ tới `p.Jump.Jump`? Vì sao cách này không phù hợp nếu cần đổi cha của một nút cũ?
 
-[USACO Guide — Binary jumping](https://usaco.guide/plat/binary-jump) — bảng nhảy và truy vấn tổ tiên.
+**Giải thích:** Nếu hai khoảng `p→p.Jump` và `p.Jump→p.Jump.Jump` dài khác nhau, `leaf.Jump=p`; nếu chúng bằng nhau, lá nhảy qua cả hai đoạn bằng `p.Jump.Jump`. Đổi cha làm thay đổi đường tổ tiên của nút cũ và có thể khiến nhiều con trỏ `jump` phía dưới không còn đúng; cấu trúc chỉ cập nhật lá mới, không xây lại chúng.
+
+## Nguồn tham khảo
+
+- [VNOI Wiki — Các phương pháp giải bài toán LCA](https://wiki.vnoi.info/vi/algo/data-structures/lca): phần binary lifting nêu bảng tổ tiên `2^k`, cân bằng độ sâu, nâng hai nút và cận `O(n log n)` tiền xử lý, `O(log n)` mỗi truy vấn.
+- [USACO Guide — Binary Jumping](https://usaco.guide/plat/binary-jump): giải thích phân rã số bước theo bit, bảng tổ tiên, LCA và khoảng cách trên cây.
+- [VNOI Magazine 2023, “Nhảy nhị phân với bộ nhớ O(n)”](https://oj.vnoi.info/pdf/vnoi-magazine-2023-compressed.pdf), trang 102–106: biến thể một con trỏ `jump` mỗi nút, thêm lá, truy vấn tổ tiên/LCA và các giới hạn của cách làm.
+- Eugene W. Myers, [“An Applicative Random-Access Stack”](https://publications.mpi-cbg.de/Myers_1983_6328.pdf), *Information Processing Letters* 17(5), 1983, trang 241–248: biểu diễn skew-binary, phép cập nhật con trỏ, truy vấn phần tử ngẫu nhiên và chứng minh cận logarit. Biến thể trên cây dùng cùng ý tưởng để tìm một tổ tiên trong chuỗi cha.

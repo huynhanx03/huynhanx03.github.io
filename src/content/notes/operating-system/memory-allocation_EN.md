@@ -3,7 +3,7 @@ title: "Memory allocation: how does an allocator manage free space?"
 category: "Operating System"
 tags: ["memory", "allocator", "heap"]
 description: "Explore free lists, allocation sizes, fragmentation, and hidden costs of allocating memory."
-updated: 2026-10-16
+updated: 2026-10-30
 translationKey: "operating-system/memory-allocation"
 ---
 
@@ -20,6 +20,8 @@ An allocator may obtain a large region from the kernel and split it to serve man
 A teaching model is a free list: a list of unused blocks. To satisfy a request for `n` bytes, an algorithm searches for a block of suitable size, splits the remainder if worthwhile, and records metadata. Strategies such as first fit or best fit help explain trade-offs, but production allocators commonly use specialized structures, per-thread caches, and multiple arenas.
 
 Splitting a block too aggressively can create many fragments that are hard to use; keeping a larger block can increase internal waste. Coalescing adjacent free blocks may reduce fragmentation, but not all free blocks are adjacent.
+
+This note is the overview. [Free-space management](../free-space-management/) follows one free list to compare first fit, best fit, worst fit, splitting, coalescing, segregated lists, and buddy allocation; it also works through OSTEP's simulator traces step by step.
 
 ## Two types of fragmentation
 

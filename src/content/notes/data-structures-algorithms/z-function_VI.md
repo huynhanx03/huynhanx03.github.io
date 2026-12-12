@@ -9,7 +9,7 @@ seriesOrder: 29
 tags: ["string", "z-function", "pattern-matching"]
 description: "Tính Z-array tuyến tính nhờ đoạn khớp đã biết và ứng dụng tìm mọi lần xuất hiện của mẫu."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Ở vị trí 2 của `ababa`, đoạn bắt đầu tại đó là `aba`, khớp ba ký tự đầu chuỗi. Ở vị trí 4 chỉ còn một chữ a, nên khớp được một. Z-function ghi lại câu trả lời này cho mọi vị trí, để không phải so từ đầu mỗi lần.
@@ -78,7 +78,7 @@ Với dữ liệu byte tùy ý, không luôn có sẵn một byte delimiter vắ
 
 KMP hỏi border của tiền tố **kết thúc tại i**; Z hỏi độ dài khớp tiền tố **bắt đầu tại i**. Cả hai cho tìm mẫu O(n+m), nhưng một bài hỏi nhiều vị trí có khớp đầu chuỗi không thường diễn đạt tự nhiên bằng Z.
 
-Ví dụ một độ dài p là chu kỳ của chuỗi theo điều kiện `s[i]=s[i−p]` với i≥p khi `Z[p]≥n−p`. Nếu còn yêu cầu chuỗi là lặp nguyên khối độ dài p, cần thêm n chia hết cho p. “Có chu kỳ” và “lặp đúng số khối” là hai điều kiện khác nhau.
+Với chuỗi không rỗng và `1≤p<n`, p là chu kỳ theo điều kiện `s[i]=s[i−p]` với mọi i≥p khi `Z[p]≥n−p`. Trường hợp p=n là chu kỳ hiển nhiên vì không có vị trí nào cần so; không được truy cập `Z[n]`. Nếu còn yêu cầu chuỗi là lặp nguyên khối độ dài p, cần thêm n chia hết cho p. “Có chu kỳ” và “lặp đúng số khối” là hai điều kiện khác nhau.
 
 ## Tự thử
 

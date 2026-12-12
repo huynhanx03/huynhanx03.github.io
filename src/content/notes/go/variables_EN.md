@@ -3,7 +3,7 @@ title: "Variables, constants, and types: following each assignment"
 category: "Go"
 tags: ["golang", "basics", "variables", "types"]
 description: "Distinguish declaration, assignment, and shadowing, then use zero values, conversions, and constants to express the meaning of data."
-updated: 2026-10-15
+updated: 2026-11-28
 translationKey: "go/variables"
 ---
 
@@ -29,7 +29,7 @@ The two `var` declarations outside the function create package variables. `var c
 
 Inside `example`, `count := 10` creates a new local variable. The package variable still exists, but the local name hides it here. `count = 12` updates that same local variable.
 
-`:=` is a **short variable declaration**, allowed only inside functions. It requires at least one new non-blank name in the same block. Because `ready` is new, `count, ready := 15, true` is valid: the existing same-block `count` is reassigned and `ready` is declared. A following `count := 16` in that block would have no new name and fail compilation. Reused variables must also satisfy the declaration's type requirements.
+`:=` is a **short variable declaration**, allowed only inside functions. It requires at least one new non-blank name in the same block. Because `ready` is new, `count, ready := 15, true` is valid: the existing same-block `count` is reassigned and `ready` is declared. A following `count := 16` in that block would have no new name and fail compilation. A redeclared variable must retain its original type.
 
 ## Blocks determine which variable a name denotes
 
@@ -50,6 +50,74 @@ fmt.Println(count) // 30
 ```
 
 In the first block, `:=` creates a different variable. Once that block ends, its name is out of scope and the next print reads the outer variable again. In the second block, `=` declares nothing; Go finds the visible name and updates the outer variable. In nested code, find the nearest declaration currently in scope before deciding what changes.
+
+A harder-to-spot shadowing bug can happen when choosing a client from configuration. This is a complete program; the two client-construction calls stand in for setup that may return an error:
+
+```go
+package main
+
+import "fmt"
+
+type Client struct {
+    Name string
+}
+
+func newClient(name string) (*Client, error) {
+    return &Client{Name: name}, nil
+}
+
+func chooseClient(tracing bool) (*Client, error) {
+    var client *Client
+
+    if tracing {
+        client, err := newClient("traced")
+        if err != nil {
+            return nil, err
+        }
+        fmt.Println("created", client.Name)
+    } else {
+        client, err := newClient("default")
+        if err != nil {
+            return nil, err
+        }
+        fmt.Println("created", client.Name)
+    }
+
+    return client, nil
+}
+
+func main() {
+    client, err := chooseClient(true)
+    fmt.Printf("client=%v error=%v\n", client, err)
+}
+```
+
+The output reasoned from the code is:
+
+```text
+created traced
+client=<nil> error=<nil>
+```
+
+Track the two bindings named `client`. The declaration at the start of the function lives in `chooseClient`’s block. Each `if` branch is a nested block, so `client, err := ...` declares two new local variables in that branch. `fmt.Println` uses the local value, allowing the program to compile and print `created traced`. When the branch ends, those two names leave scope. The later `return` reads the original `client`, which still has its zero value, `nil`. The constructor did not fail; the assignment targeted a different binding.
+
+To update the outer variables, declare `err` in the same block as `client` and use assignment with `=` in each branch:
+
+```go
+var client *Client
+var err error
+if tracing {
+    client, err = newClient("traced")
+} else {
+    client, err = newClient("default")
+}
+if err != nil {
+    return nil, err
+}
+return client, nil
+```
+
+Now `client` and `err` were declared before entering either branch, so `=` updates those same variables. The error is checked after the branch and the function returns the client it created. Another option is to use a temporary name in a branch and assign that value to the outer `client`. Do not change `:=` to `=` without declaring `err`: if that name does not exist in the current block, the compiler reports an error.
 
 Predeclared names such as `int` and `len` belong to the universe scope. Declarations outside functions generally have package scope; imports have file scope; parameters and local variables have their corresponding function or block scope. This explains why files in one package share package variables but need separate imports.
 
@@ -115,7 +183,23 @@ fmt.Println(z) // 15.5
 
 `x` is an `int` and `y` a `float64`. Go does not automatically convert an integer variable to floating point to add these variables, so we write `float64(x)`. The conversion supplies a value for this expression; it does not change `x`'s declared type.
 
-Conversion does not guarantee preservation of the number: floating-point to integer conversion discards the fraction toward zero; narrowing an integer can discard bits. An out-of-range constant can be rejected at compile time, while converting a variable follows different rules. For a floating-point value outside the target integer's representable range, do not rely on an arbitrary conversion result. Avoid `float64` for money when the contract requires exact decimal arithmetic; choose integer minor units or a suitable decimal representation according to the required range.
+Conversion does not guarantee preservation of the number. When converting between integer types, Go extends the value according to whether it is signed or unsigned, then truncates it to the destination width; the conversion always produces a value but does not report overflow. Floating-point to integer conversion discards the fraction toward zero. If a floating-point value is outside the destination type's representable range, the conversion still succeeds but the result is implementation-dependent; do not rely on it. Avoid `float64` for money when the contract requires exact decimal arithmetic; choose integer minor units or a suitable decimal representation according to the required range.
+
+Constants and variables also encounter overflow at different times. Numeric constants are evaluated as exact values until a concrete type is required. If the destination type cannot represent that value, the compiler reports an error:
+
+```go
+const tooLarge int8 = 128 // compile-time error: 128 does not fit in int8
+```
+
+An operation on a finite-width integer variable can overflow at runtime without a panic:
+
+```go
+var count int8 = 127
+count++
+fmt.Println(count) // -128
+```
+
+Here `count` has type `int8`, so `127 + 1` yields `-128`. Signed integer overflow does not panic: the result is determined by the signed representation, operation, and operands. Unsigned addition is computed modulo `2^n`, where `n` is the type's width. Go also does not let the compiler assume signed overflow cannot occur. Still, if wraparound would change the meaning of the business operation, check the range before performing it. [Integer overflow and floating-point numbers](/en/notes/go/numbers-overflow-and-floating-point/) goes deeper into detecting overflow and its tradeoffs.
 
 A string is an immutable byte sequence. `len(s)` counts bytes; a Unicode character may occupy several bytes, and a user-visible character may contain several runes. [Control flow](/en/notes/go/flow/) uses `range` to explain reading strings.
 
@@ -131,7 +215,7 @@ const MaxRetries int = 3
 
 `rate` is an **untyped constant**. When assigned to `a` or `b`, the context supplies the respective numeric type if the constant is representable under that type's rules. This differs from a `float64` variable, which cannot be assigned directly to a `float32` variable without conversion. Constants are not compatible with every type: `1.25`, for example, does not represent an integer.
 
-Constant expressions are evaluated at compile time with high precision; they are not mutable runtime objects. `MaxRetries` has an explicit `int` type, so it lacks the type flexibility of an untyped constant. In a short declaration such as `value := rate`, Go chooses this constant's default type, `float64`.
+Constant expressions are evaluated at compile time as exact values; they are not mutable runtime objects. `MaxRetries` has an explicit `int` type, so it lacks the type flexibility of an untyped constant. In a short declaration such as `value := rate`, Go chooses this constant's default type, `float64`.
 
 ## Give types meaning and name states
 
@@ -165,7 +249,7 @@ This does not create a closed enum: `Status(99)` remains type-correct. Validate 
 
 ## Check your reasoning with small changes
 
-**1.** Replace `count := 20` with `count = 20` in the shadowing example. What does the print immediately after the first block read?
+**1.** In the client-selection example, why is the client printed inside the branch different from the one returned after the branch? Which variable must be declared before changing `:=` to `=`?
 
 **2.** Is `a, err := ...` always valid when `a` already exists? Consider both `a` and `err` already declared in the same block.
 
@@ -173,12 +257,13 @@ This does not create a closed enum: `Status(99)` remains type-correct. Validate 
 
 **Explanations:**
 
-1. It reads 20: assignment updates the outer variable rather than creating a new one.
+1. `client, err := ...` creates new names inside the branch because the outer variables are declared in a different block. Those names stop being visible at the closing brace, so the function returns the outer `client`, still `nil`. Declare `err` beside the outer `client`, then use `=` to update both. The later return now refers to the selected client.
 2. Not always. At least one non-blank name must be new in that block, and type rules must hold. If both exist in that block, use `=` to reassign. If names exist only in an outer block, `:=` can create new variables that shadow them.
 3. They mean “explicitly chose zero” and “not supplied,” respectively. Losing `Set` makes the next read apply the default of three, changing the configuration's meaning.
 
 ## References
 
-- [Go specification: declarations and scope](https://go.dev/ref/spec#Declarations_and_scope), [short declarations](https://go.dev/ref/spec#Short_variable_declarations) — scope and redeclaration.
+- Teiva Harsanyi, *100 Go Mistakes and How to Avoid Them*, chapter 2, mistake #1 “Unintended variable shadowing”; chapter 3, mistake #18 “Neglecting integer overflows”.
+- [Go specification (Go 1.27): declarations and scope](https://go.dev/ref/spec#Declarations_and_scope), [short declarations](https://go.dev/ref/spec#Short_variable_declarations) — scope and redeclaration; checked on 2026-11-28.
 - [Constants](https://go.dev/ref/spec#Constants), [conversions](https://go.dev/ref/spec#Conversions), [zero value](https://go.dev/ref/spec#The_zero_value) — value and type rules.
 - [Effective Go](https://go.dev/doc/effective_go) — naming and declarations in Go code.

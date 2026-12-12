@@ -9,7 +9,7 @@ seriesOrder: 2
 tags: ["big-o", "complexity", "amortized-analysis", "go"]
 description: "Hiểu O, Ω, Θ, chọn đúng kích thước đầu vào, đếm vòng lặp và phân biệt worst-case với amortized."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-29
 ---
 
 Một cách tìm số lớn nhất phải đọc cả dãy; một cách tìm kiếm trên dãy đã sắp có thể bỏ một nửa sau mỗi bước. Khi dữ liệu tăng từ một nghìn lên một triệu phần tử, hai kiểu tăng chi phí này khác nhau rõ hơn một phép đo trên dữ liệu nhỏ. Phân tích độ phức tạp giúp diễn đạt sự khác nhau đó mà không gắn thuật toán với một CPU cụ thể.
@@ -85,6 +85,29 @@ Hai đoạn nối tiếp cộng chi phí. `Θ(n)+Θ(n²)` thành `Θ(n²)` khi c
 
 Đệ quy cần tính cả số lời gọi và công việc ngoài lời gọi. `T(n)=T(n-1)+Θ(1)` cho `Θ(n)`; merge sort `T(n)=2T(n/2)+Θ(n)` có khoảng log n tầng, mỗi tầng làm tổng công việc tuyến tính nên `Θ(n log n)`. [Bài chia để trị](/vi/notes/data-structures-algorithms/divide-and-conquer/) giải thích cây lời gọi và giới hạn của Master theorem.
 
+## Khi vòng lặp tạo ra tổng điều hòa
+
+Xét một vòng lặp trong chỉ đi qua các bội của `i`:
+
+```text
+for i = 1..n:
+    for j = i, 2i, 3i, ... while j <= n:
+        do O(1) work
+```
+
+Với mỗi `i`, vòng trong chạy `floor(n/i)` lần. Tổng toàn chương trình là
+
+```text
+T(n) = floor(n/1) + floor(n/2) + ... + floor(n/n)
+     = Σ(i=1..n) floor(n/i)
+```
+
+Chẳng hạn n=12 tạo `12+6+4+3+2+2+1+1+1+1+1+1 = 35` lượt. Đặt `Hₙ = 1 + 1/2 + ... + 1/n`. Mỗi hạng không vượt `n/i`, nên `T(n) ≤ nHₙ = O(n log n)`. Ngược lại, với `i ≤ n/2`, ta có `floor(n/i) ≥ n/(2i)`; cộng các hạng này cho cận dưới `Ω(n log n)`. Vậy tổng là `Θ(n log n)`, dù không phải mọi cặp `(i,j)` đều được duyệt. Cũng có thể hiểu đây là đếm các cặp số nguyên dương mà `i` chia hết `j` và `j ≤ n`.
+
+Sàng nguyên tố dùng tổng gần giống nhưng vòng đánh dấu chỉ chạy khi `p` là số nguyên tố. Với một prime `p`, bắt đầu từ `p²`, số bội cần đánh dấu đến n có bậc `n/p`. Tổng công việc có dạng `n × Σ(1/p)` trên các prime `p ≤ √n`. Một kết quả của lý thuyết số nói tổng nghịch đảo các prime đến x tăng theo `log log x`; do đó sàng Eratosthenes chạy `Θ(n log log n)`, cộng thêm `O(n)` để khởi tạo mảng. Đây là lý do hai vòng lặp không tự động có nghĩa là `O(n²)`: chỉ một phần giá trị ngoài kích hoạt vòng trong, và số lượt cần được cộng theo các prime. [Bài số nguyên tố và phân tích thừa số](/vi/notes/data-structures-algorithms/primes-factorization-divisors/) trình bày cách sàng hoạt động.
+
+Kết quả `Σ_{p≤x} 1/p = Θ(log log x)` là định lý số học được dùng ở đây, không suy ra chỉ bằng cách đếm vòng lặp. VNOI dẫn tiếp tới định lý Mertens; muốn chứng minh riêng cận sàng, cần viện dẫn kết quả này hoặc chứng minh một cận phù hợp.
+
 ## Amortized phân tích một chuỗi thao tác
 
 Giả sử dynamic array có capacity 1, 2, 4, 8,... Khi đầy, tạo array lớn gấp đôi và copy. Để xây n phần tử, số phần tử bị copy qua các lần tăng nằm trong tổng hình học `1+2+4+...<2n`. Cộng n lần ghi phần tử mới, toàn chuỗi vẫn `O(n)`, nên chi phí amortized một append là `O(1)`.
@@ -116,6 +139,14 @@ Bảng dùng cận chặt cho dạng hàm điển hình; một nhãn `O(n²)` l�
 
 ## Tự kiểm tra
 
-**1.** `i=1; i<n; i*=3` có bao nhiêu lượt? **2.** Duyệt r hàng c cột tốn bao nhiêu? **3.** Vì sao không gọi mọi append là worst-case hằng số?
+**1.** `i=1; i<n; i*=3` có bao nhiêu lượt? **2.** Duyệt r hàng c cột tốn bao nhiêu? **3.** Vì sao không gọi mọi append là worst-case hằng số? **4.** Vòng trong chạy qua các bội của `i` có tổng bao nhiêu lượt?
 
-**Giải thích:** Với n>1 và số học không tràn, i nhận `3^k<n`, nên số lượt là `ceil(log₃ n)`, bậc `Θ(log n)`. Nếu số nguyên hữu hạn tràn trước khi dừng, code phải xử lý riêng; phân tích toán học không sửa lỗi ấy. Duyệt mọi ô tốn `Θ(rc)` khi công việc mỗi ô hằng số. Append có lần cấp/copy tuyến tính; chỉ toàn chuỗi theo mô hình tăng trưởng mới có amortized hằng số. Khi báo kết quả phân tích, ghi cả thời gian, bộ nhớ phụ và việc có sửa input hay không.
+**Giải thích:** Với n>1 và số học không tràn, i nhận `3^k<n`, nên số lượt là `ceil(log₃ n)`, bậc `Θ(log n)`. Nếu số nguyên hữu hạn tràn trước khi dừng, code phải xử lý riêng; phân tích toán học không sửa lỗi ấy. Duyệt mọi ô tốn `Θ(rc)` khi công việc mỗi ô hằng số. Append có lần cấp/copy tuyến tính; chỉ toàn chuỗi theo mô hình tăng trưởng mới có amortized hằng số. Vòng duyệt bội có `Σ(i=1..n) floor(n/i)=Θ(n log n)`, không phải `Θ(n²)`. Khi báo kết quả phân tích, ghi cả thời gian, bộ nhớ phụ và việc có sửa input hay không.
+
+## Nguồn đọc thêm
+
+- [MIT 6.006, Recitation 1](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r01/): định nghĩa tiệm cận, kích thước input và mô hình Word-RAM.
+- [MIT 6.006, Lecture 2](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec2/) và [Recitation 2](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r02/): cấp phát lại dynamic array, append amortized và chi phí co mảng.
+- [Go specification — Appending and copying slices](https://go.dev/ref/spec#Appending_and_copying_slices): hợp đồng của `append`; đặc tả không quy định một hệ số tăng capacity cố định.
+- [Go runtime — slice growth](https://go.dev/src/runtime/slice.go): cách runtime hiện thực việc cấp backing array và sao chép phần tử; đây là chi tiết triển khai, không phải cam kết capacity cho mọi phiên bản.
+- [VNOI Wiki — Độ phức tạp thời gian](https://wiki.vnoi.info/vi/algo/basic/computational-complexity): ví dụ tổng điều hòa, sàng Eratosthenes và ảnh hưởng thực tế của hằng số (tiếng Việt).

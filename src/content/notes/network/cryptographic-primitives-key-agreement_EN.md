@@ -3,7 +3,7 @@ title: "Hashes, MACs, signatures, and key agreement in networking"
 category: "Network"
 tags: ["network", "cryptography", "mac", "key exchange"]
 description: "Distinguish cryptographic primitives and see how protocols combine them for confidentiality, integrity, and authentication."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "network/cryptographic-primitives-key-agreement"
 ---
 
@@ -19,7 +19,7 @@ A private key signs; a public key verifies. A signature binds data to a key, but
 
 ## Key agreement and forward secrecy
 
-Diffie–Hellman or ECDH lets two parties create a shared secret over a public channel; the handshake must authenticate the parties to prevent a man-in-the-middle attack. Ephemeral key exchange can provide forward secrecy if ephemeral private keys are erased after the session. Historical RSA key transport has different semantics.
+Diffie–Hellman/ECDH lets two parties create a shared secret over a public channel; the handshake must authenticate the parties to prevent a man-in-the-middle attack. In TLS 1.3, key establishment can use an asymmetric exchange such as (EC)DHE, a PSK, or both; the current specification also allows extensions to use key-encapsulation mechanisms (KEMs). Certificate keys authenticate the handshake, separately from the method that establishes traffic keys. Ephemeral exchange provides forward secrecy when each session uses fresh values and temporary secrets are erased; PSK-only does not provide that property. 0-RTT data lacks full forward secrecy and can be replayed, so use it only when the application can safely handle repeated requests. [RFC 9846](https://www.rfc-editor.org/rfc/rfc9846.html) describes these modes and the key schedule.
 
 DH alone only lets both sides create a secret. If the public values are unauthenticated, Mallory can stand between the parties, create two different shared secrets, and relay their data. A signature/certificate or trusted channel must bind the exchange to the correct peer. Forward secrecy describes the effect of a later compromise of a long-term key; it does not save a session if an endpoint or ephemeral secret is compromised while the session is active.
 
@@ -35,7 +35,7 @@ Authenticated Encryption with Associated Data (AEAD) encrypts a payload and auth
 
 Cryptographic hashes and checksums/FCS solve different problems. Checksums and CRCs mainly detect accidental transmission errors. A public hash creates a fingerprint, but anyone can recompute it, so it does not prove the sender. A MAC such as HMAC needs a shared secret and authenticates a message among parties holding that secret. Digital signatures use a private key to sign and a public key to verify, but do not encrypt data and require an authenticated public key. A MAC does not provide non-repudiation when multiple parties share the secret.
 
-A cipher suite specifies algorithms according to the protocol version. Older TLS suites can combine key exchange, authentication, and record protection; TLS 1.3 separates key exchange/signatures from the suite, which selects AEAD and the hash used with HKDF ([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html#section-4.1.2)). Changing primitives independently can support evolution, but both endpoints must agree on a compatible suite. DES/3DES, SHA-1, suite names, key lengths, and implementation advice in a 2012 book are time-specific details, not current configuration recommendations.
+In TLS 1.3, a cipher suite selects the AEAD algorithm for record protection and the hash used with HKDF; key agreement and authentication signatures are negotiated separately. The suite name therefore does not describe the entire handshake. For new services, prefer TLS 1.3 as recommended by [RFC 9325](https://www.rfc-editor.org/rfc/rfc9325.html), use a maintained TLS library, and follow its platform security policy.
 
 ## Summary
 

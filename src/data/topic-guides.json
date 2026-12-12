@@ -16,12 +16,23 @@
     "sections": [
       {
         "title": {
-          "en": "Language basics",
-          "vi": "Cú pháp cơ bản"
+          "vi": "Chương trình và dependency",
+          "en": "Programs and Dependencies"
         },
         "noteKeys": [
           "go/intro",
+          "go/modules-dependencies-and-workspaces"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Cú pháp và dữ liệu cơ bản",
+          "en": "Language and Data Basics"
+        },
+        "noteKeys": [
           "go/variables",
+          "go/numbers-overflow-and-floating-point",
+          "go/strings-unicode-and-bytes",
           "go/flow",
           "go/functions",
           "go/errors"
@@ -29,8 +40,8 @@
       },
       {
         "title": {
-          "en": "Pointers and core data",
-          "vi": "Con trỏ và dữ liệu cốt lõi"
+          "vi": "Con trỏ và dữ liệu cốt lõi",
+          "en": "Pointers and Core Data"
         },
         "noteKeys": [
           "go/pointers",
@@ -40,20 +51,21 @@
       },
       {
         "title": {
-          "en": "Types and composition",
-          "vi": "Kiểu dữ liệu và composition"
+          "vi": "Kiểu dữ liệu và composition",
+          "en": "Types and Composition"
         },
         "noteKeys": [
           "go/structs",
           "go/methods",
           "go/interfaces",
+          "go/generics-type-parameters-and-constraints",
           "go/composition"
         ]
       },
       {
         "title": {
-          "en": "Runtime and memory",
-          "vi": "Runtime và bộ nhớ"
+          "vi": "Runtime và bộ nhớ",
+          "en": "Runtime and Memory"
         },
         "noteKeys": [
           "go/garbage_collection"
@@ -78,28 +90,51 @@
     "sections": [
       {
         "title": {
-          "en": "Reason about concurrent behavior",
-          "vi": "Hiểu hành vi khi chạy đồng thời"
+          "vi": "Hiểu race và thứ tự bộ nhớ",
+          "en": "Reason About Races and Memory Ordering"
         },
         "noteKeys": [
           "fundamentals/concurrency_race",
-          "go/goroutines"
+          "go/atomics-and-memory-ordering"
         ]
       },
       {
         "title": {
-          "en": "Coordinate work and lifetimes",
-          "vi": "Phối hợp công việc và vòng đời"
+          "vi": "Bắt đầu goroutine và bảo vệ state",
+          "en": "Start Goroutines and Protect Shared State"
         },
         "noteKeys": [
-          "go/channels",
-          "go/context"
+          "go/goroutines",
+          "go/mutexes-rwmutex-and-shared-state",
+          "go/channels"
         ]
       },
       {
         "title": {
-          "en": "Apply a worker pool",
-          "vi": "Áp dụng worker pool"
+          "vi": "Phối hợp công việc và vòng đời",
+          "en": "Coordinate Work and Lifetimes"
+        },
+        "noteKeys": [
+          "go/waitgroups-conditions-and-lifecycles",
+          "go/context",
+          "go/errgroup-and-concurrent-errors",
+          "go/timers-tickers-and-time-budgets"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Ghép pipeline và dừng an toàn",
+          "en": "Compose Pipelines and Stop Safely"
+        },
+        "noteKeys": [
+          "go/pipelines-fan-in-and-fan-out",
+          "go/concurrency-leaks-deadlocks-and-shutdown"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Áp dụng worker pool",
+          "en": "Apply a Worker Pool"
         },
         "noteKeys": [
           "libraries/ants"
@@ -144,6 +179,16 @@
         "noteKeys": [
           "cadence/replay-and-code-changes",
           "cadence/activity-reliability"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Lịch chạy và dữ liệu history",
+          "en": "Schedules and Durable Workflow History"
+        },
+        "noteKeys": [
+          "workflow-engine/cron-vs-schedule",
+          "workflow-engine/workflow-history"
         ]
       },
       {
@@ -233,23 +278,24 @@
     ]
   },
   {
-    "slug": "dsa-foundations",
+    "slug": "data-structures-and-algorithms",
     "locales": [
-      "en",
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Cấu trúc dữ liệu và thuật toán cơ bản",
-      "en": "Data Structures and Algorithms: Foundations"
+      "vi": "Cấu trúc dữ liệu và thuật toán",
+      "en": "Data Structures & Algorithms"
     },
     "description": {
-      "vi": "Học cách diễn đạt bài toán, phân tích chi phí và xây nền tảng dữ liệu trước khi đi vào các kỹ thuật phức tạp.",
-      "en": "Learn to express problems clearly, analyze their costs, and build a foundation in data structures before moving on to more complex techniques."
+      "vi": "Một lộ trình từ tư duy giải bài và phân tích độ phức tạp đến cấu trúc dữ liệu, đồ thị, chuỗi và toán cho thuật toán.",
+      "en": "A progression from problem solving and complexity analysis to data structures, graphs, strings, and algorithmic mathematics."
     },
     "prerequisites": {
-      "vi": "Biết cú pháp Go cơ bản, hàm, vòng lặp và slice. Có thể đọc topic Nền tảng Go trước.",
-      "en": "Know basic Go syntax, functions, loops, and slices. You can read the Go Fundamentals topic first."
+      "vi": "Biết biến, điều kiện, vòng lặp và hàm. Code minh họa dùng Go; các bài đầu giải thích thêm array, slice và đệ quy khi cần.",
+      "en": "Know variables, conditionals, loops, and functions. Examples use Go; the early articles explain arrays, slices, and recursion as needed."
     },
+    "prerequisiteTopics": [],
     "sections": [
       {
         "title": {
@@ -300,31 +346,7 @@
           "data-structures-algorithms/heaps-priority-queues",
           "data-structures-algorithms/graph-representation-bfs-dfs"
         ]
-      }
-    ],
-    "prerequisiteTopics": [
-      "go-fundamentals"
-    ]
-  },
-  {
-    "slug": "dsa-advanced",
-    "locales": [
-      "en",
-      "vi"
-    ],
-    "title": {
-      "vi": "Cấu trúc dữ liệu và thuật toán nâng cao",
-      "en": "Data Structures and Algorithms: Advanced"
-    },
-    "description": {
-      "vi": "Phát triển từ đệ quy sang các kỹ thuật thiết kế thuật toán và những cấu trúc, bài toán nâng cao.",
-      "en": "Build on recursion with algorithm design techniques, advanced data structures, and more challenging problems."
-    },
-    "prerequisites": {
-      "vi": "Nắm cách phân tích độ phức tạp, slice và đệ quy; nên đọc topic DSA cơ bản trước.",
-      "en": "Understand complexity analysis, slices, and recursion; the DSA Foundations topic is a recommended starting point."
-    },
-    "sections": [
+      },
       {
         "title": {
           "vi": "Thiết kế thuật toán",
@@ -365,6 +387,38 @@
           "data-structures-algorithms/max-flow",
           "data-structures-algorithms/bipartite-matching",
           "data-structures-algorithms/euler-hamilton"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Số học cơ bản",
+          "en": "Number theory fundamentals"
+        },
+        "noteKeys": [
+          "data-structures-algorithms/modular-arithmetic-euclid",
+          "data-structures-algorithms/primes-factorization-divisors",
+          "data-structures-algorithms/modular-inverse-crt"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Số học nâng cao",
+          "en": "Advanced number theory"
+        },
+        "noteKeys": [
+          "data-structures-algorithms/arithmetic-functions",
+          "data-structures-algorithms/binomial-lucas-wilson",
+          "data-structures-algorithms/modular-roots-discrete-log"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Đếm và xác suất",
+          "en": "Counting and probability"
+        },
+        "noteKeys": [
+          "data-structures-algorithms/combinatorics-inclusion-exclusion",
+          "data-structures-algorithms/probability-for-algorithms"
         ]
       },
       {
@@ -425,87 +479,35 @@
           "data-structures-algorithms/alpha-beta-pruning"
         ]
       }
-    ],
-    "prerequisiteTopics": [
-      "dsa-foundations"
     ]
   },
   {
-    "slug": "algorithmic-math",
+    "slug": "computer-architecture-and-memory",
     "locales": [
-      "en",
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Toán cho thuật toán",
-      "en": "Algorithmic Math"
+      "vi": "Kiến trúc máy tính và bộ nhớ",
+      "en": "Computer Architecture & Memory"
     },
     "description": {
-      "vi": "Số học, tổ hợp và xác suất theo thứ tự từ phép chia lấy dư tới các kỹ thuật đếm nâng cao.",
-      "en": "Study number theory, combinatorics, and probability in order, from modular arithmetic to advanced counting techniques."
+      "vi": "Theo dấu chương trình từ lệnh máy, CPU và cache đến không gian địa chỉ, cấp phát, paging và áp lực bộ nhớ.",
+      "en": "Follow a program from machine instructions, CPUs, and caches through address spaces, allocation, paging, and memory pressure."
     },
     "prerequisites": {
-      "vi": "Biết vòng lặp, hàm, mảng và phân tích độ phức tạp cơ bản.",
-      "en": "Know loops, functions, arrays, and basic complexity analysis."
+      "vi": "Biết biến, hàm và array; các bài đầu giới thiệu mô hình máy tính, dữ liệu nhị phân và vai trò của hệ điều hành.",
+      "en": "Know variables, functions, and arrays; the opening articles introduce computer models, binary data, and the role of the operating system."
     },
+    "prerequisiteTopics": [],
     "sections": [
       {
         "title": {
-          "vi": "Số học cơ bản",
-          "en": "Number theory fundamentals"
+          "vi": "Bản đồ của hệ thống máy tính",
+          "en": "A map of the computer system"
         },
         "noteKeys": [
-          "data-structures-algorithms/modular-arithmetic-euclid",
-          "data-structures-algorithms/primes-factorization-divisors",
-          "data-structures-algorithms/modular-inverse-crt"
-        ]
-      },
-      {
-        "title": {
-          "vi": "Số học nâng cao",
-          "en": "Advanced number theory"
-        },
-        "noteKeys": [
-          "data-structures-algorithms/arithmetic-functions",
-          "data-structures-algorithms/binomial-lucas-wilson",
-          "data-structures-algorithms/modular-roots-discrete-log"
-        ]
-      },
-      {
-        "title": {
-          "vi": "Đếm và xác suất",
-          "en": "Counting and probability"
-        },
-        "noteKeys": [
-          "data-structures-algorithms/combinatorics-inclusion-exclusion",
-          "data-structures-algorithms/probability-for-algorithms"
-        ]
-      }
-    ],
-    "prerequisiteTopics": [
-      "dsa-foundations"
-    ]
-  },
-  {
-    "slug": "computer-architecture",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Kiến trúc máy tính"
-    },
-    "description": {
-      "vi": "Theo chương trình từ các lớp phần mềm xuống ISA và CPU; xây nền để học bộ nhớ, tiến trình và hệ điều hành."
-    },
-    "prerequisites": {
-      "vi": "Không cần kiến thức trước. Có thể đọc lần lượt từ bài đầu."
-    },
-    "sections": [
-      {
-        "title": {
-          "vi": "Bản đồ của hệ thống máy tính"
-        },
-        "noteKeys": [
+          "operating-system/operating-system-principles",
           "operating-system/computer-model",
           "operating-system/binary-data-and-integer-representation",
           "operating-system/64-bit-architecture-and-addressing"
@@ -513,7 +515,8 @@
       },
       {
         "title": {
-          "vi": "Lệnh máy, ISA và lời gọi hàm"
+          "vi": "Lệnh máy, ISA và lời gọi hàm",
+          "en": "Machine instructions, ISAs, and function calls"
         },
         "noteKeys": [
           "operating-system/instruction-set-architecture",
@@ -525,7 +528,8 @@
       },
       {
         "title": {
-          "vi": "CPU hiện đại và hệ thống bộ nhớ"
+          "vi": "CPU hiện đại và hệ thống bộ nhớ",
+          "en": "Modern CPUs and the memory hierarchy"
         },
         "noteKeys": [
           "operating-system/cpu-pipeline",
@@ -540,48 +544,32 @@
       },
       {
         "title": {
-          "vi": "Tương thích và hiệu năng"
+          "vi": "Tương thích và hiệu năng",
+          "en": "Compatibility and performance"
         },
         "noteKeys": [
           "operating-system/cpu-architecture-evolution",
           "operating-system/performance-latency-throughput"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "memory",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Memory"
-    },
-    "description": {
-      "vi": "Từ không gian địa chỉ đến paging, TLB, page fault, cấp phát, chia sẻ và áp lực bộ nhớ."
-    },
-    "prerequisites": {
-      "vi": "Nên học topic Kiến trúc máy tính trước để quen với cache, địa chỉ và vai trò của CPU."
-    },
-    "prerequisiteTopics": [
-      "computer-architecture"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Không gian địa chỉ và cấp phát"
+          "vi": "Không gian địa chỉ và cấp phát",
+          "en": "Address spaces and allocation"
         },
         "noteKeys": [
           "operating-system/memory-address-space",
           "operating-system/segmentation-and-relocation",
           "operating-system/dynamic-memory-api",
           "operating-system/memory-allocation",
+          "operating-system/stack_vs_heap",
           "operating-system/free-space-management"
         ]
       },
       {
         "title": {
-          "vi": "Paging và dịch địa chỉ"
+          "vi": "Paging và dịch địa chỉ",
+          "en": "Paging and address translation"
         },
         "noteKeys": [
           "operating-system/paging-page-tables",
@@ -593,13 +581,13 @@
       },
       {
         "title": {
-          "vi": "Nạp trang, chia sẻ và áp lực RAM"
+          "vi": "Nạp trang, chia sẻ và áp lực RAM",
+          "en": "Page loading, sharing, and memory pressure"
         },
         "noteKeys": [
           "operating-system/demand-paging-page-faults",
           "operating-system/shared-memory-and-copy-on-write",
           "operating-system/page-replacement-and-thrashing",
-          "operating-system/vax-vms-virtual-memory-case-study",
           "operating-system/page-replacement-algorithms",
           "operating-system/virtual-memory-mmap-and-file-mapping",
           "operating-system/swap-memory-pressure-oom",
@@ -612,27 +600,31 @@
     ]
   },
   {
-    "slug": "processes-and-scheduling",
+    "slug": "processes-scheduling-and-concurrency",
     "locales": [
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Processes & Scheduling"
+      "vi": "Tiến trình, lập lịch và đồng thời",
+      "en": "Processes, Scheduling & Concurrency"
     },
     "description": {
-      "vi": "Hiểu process, system call và vòng đời chương trình, rồi học cách kernel phân phối CPU trên máy một lõi và đa lõi."
+      "vi": "Hiểu cách hệ điều hành chạy chương trình, chia thời gian CPU và phối hợp nhiều luồng qua atomic, lock và cơ chế chờ.",
+      "en": "Understand how operating systems run programs, share CPU time, and coordinate threads through atomics, locks, and waiting mechanisms."
     },
     "prerequisites": {
-      "vi": "Nên học Kiến trúc máy tính và biết sơ lược về không gian địa chỉ."
+      "vi": "Nắm mô hình CPU, địa chỉ bộ nhớ và dữ liệu dùng chung; đọc Kiến trúc máy tính và bộ nhớ trước nếu chưa quen.",
+      "en": "Understand CPUs, memory addresses, and shared data; start with Computer Architecture & Memory if these are unfamiliar."
     },
     "prerequisiteTopics": [
-      "computer-architecture",
-      "memory"
+      "computer-architecture-and-memory"
     ],
     "sections": [
       {
         "title": {
-          "vi": "Process và ranh giới kernel"
+          "vi": "Process và ranh giới kernel",
+          "en": "Processes and the kernel boundary"
         },
         "noteKeys": [
           "operating-system/process-model",
@@ -647,7 +639,8 @@
       },
       {
         "title": {
-          "vi": "Mục tiêu và thuật toán lập lịch"
+          "vi": "Mục tiêu và thuật toán lập lịch",
+          "en": "Scheduling goals and algorithms"
         },
         "noteKeys": [
           "operating-system/scheduling-goals",
@@ -663,38 +656,19 @@
       },
       {
         "title": {
-          "vi": "Đa lõi và quan sát hệ thống"
+          "vi": "Đa lõi và quan sát hệ thống",
+          "en": "Multiple cores and system observation"
         },
         "noteKeys": [
           "operating-system/multiprocessor-scheduling",
           "operating-system/linux-process-observation",
           "operating-system/linux-scheduler-priorities-and-nice"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "concurrency-and-synchronization",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Concurrency & Synchronization"
-    },
-    "description": {
-      "vi": "Học cách nhiều luồng cùng tiến triển, bảo vệ trạng thái chia sẻ, phối hợp chờ và chẩn đoán bế tắc."
-    },
-    "prerequisites": {
-      "vi": "Nên nắm process, thread và các trạng thái bộ nhớ cơ bản."
-    },
-    "prerequisiteTopics": [
-      "processes-and-scheduling",
-      "memory"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Mô hình đồng thời và atomic"
+          "vi": "Mô hình đồng thời và atomic",
+          "en": "Concurrency models and atomic operations"
         },
         "noteKeys": [
           "operating-system/concurrency-fundamentals",
@@ -706,7 +680,8 @@
       },
       {
         "title": {
-          "vi": "Lock và cơ chế chờ"
+          "vi": "Lock và cơ chế chờ",
+          "en": "Locks and waiting mechanisms"
         },
         "noteKeys": [
           "operating-system/locks-and-mutexes",
@@ -721,7 +696,8 @@
       },
       {
         "title": {
-          "vi": "Cấu trúc và pattern phối hợp"
+          "vi": "Cấu trúc và pattern phối hợp",
+          "en": "Concurrent structures and coordination patterns"
         },
         "noteKeys": [
           "operating-system/concurrent-data-structures",
@@ -735,27 +711,32 @@
     ]
   },
   {
-    "slug": "io-and-storage",
+    "slug": "io-storage-and-filesystems",
     "locales": [
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "I/O & Storage"
+      "vi": "I/O, lưu trữ và hệ thống tệp",
+      "en": "I/O, Storage & Filesystems"
     },
     "description": {
-      "vi": "Theo một yêu cầu I/O qua kernel và thiết bị, rồi phân tích latency, throughput và cấu hình lưu trữ chịu lỗi."
+      "vi": "Theo đường đi dữ liệu từ yêu cầu I/O đến thiết bị, RAID, file, cache và phục hồi sau crash.",
+      "en": "Trace data from an I/O request through devices, RAID, files, caching, and recovery after a crash."
     },
     "prerequisites": {
-      "vi": "Nên nắm system call, memory cache và khái niệm process."
+      "vi": "Nắm bộ nhớ ảo, process và cách chờ hoàn tất công việc; hai topic kiến trúc và tiến trình cung cấp nền này.",
+      "en": "Understand virtual memory, processes, and completion waiting; the architecture and process topics provide this background."
     },
     "prerequisiteTopics": [
-      "processes-and-scheduling",
-      "memory"
+      "computer-architecture-and-memory",
+      "processes-scheduling-and-concurrency"
     ],
     "sections": [
       {
         "title": {
-          "vi": "Đường đi và hoàn tất I/O"
+          "vi": "Đường đi và hoàn tất I/O",
+          "en": "The I/O path and completion"
         },
         "noteKeys": [
           "operating-system/io-device-model",
@@ -765,7 +746,8 @@
       },
       {
         "title": {
-          "vi": "Block device và hiệu năng lưu trữ"
+          "vi": "Block device và hiệu năng lưu trữ",
+          "en": "Block devices and storage performance"
         },
         "noteKeys": [
           "operating-system/linux-block-storage-stack",
@@ -780,42 +762,25 @@
       },
       {
         "title": {
-          "vi": "RAID và khả năng chịu lỗi"
+          "vi": "RAID và khả năng chịu lỗi",
+          "en": "RAID and fault tolerance"
         },
         "noteKeys": [
           "operating-system/raid-redundancy-and-performance",
           "operating-system/raid-levels-write-hole"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "file-systems",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "File Systems"
-    },
-    "description": {
-      "vi": "Đi từ tên file và inode đến block allocation, locality, journal và các lớp bảo vệ dữ liệu."
-    },
-    "prerequisites": {
-      "vi": "Nên học I/O & Storage trước để hiểu thiết bị, block và cache."
-    },
-    "prerequisiteTopics": [
-      "io-and-storage",
-      "memory"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "VFS, file và metadata"
+          "vi": "VFS, file và metadata",
+          "en": "VFS, files, and metadata"
         },
         "noteKeys": [
           "operating-system/vfs-path-resolution-and-open-file",
           "operating-system/files-and-inodes",
           "operating-system/filesystem-implementation",
+          "operating-system/filesystem-designs-and-tradeoffs",
+          "operating-system/filesystem-extents-allocation-locality",
           "operating-system/directories-pathnames-and-hard-links",
           "operating-system/filesystem-inodes-df-space",
           "operating-system/linux-disk-partitions-filesystem-uuid",
@@ -824,7 +789,8 @@
       },
       {
         "title": {
-          "vi": "Cache và locality"
+          "vi": "Cache và locality",
+          "en": "Caching and locality"
         },
         "noteKeys": [
           "operating-system/page-cache-buffered-direct-io",
@@ -834,7 +800,8 @@
       },
       {
         "title": {
-          "vi": "Crash consistency và integrity"
+          "vi": "Crash consistency và integrity",
+          "en": "Crash consistency and integrity"
         },
         "noteKeys": [
           "operating-system/crash-consistency-and-journaling",
@@ -849,28 +816,32 @@
     ]
   },
   {
-    "slug": "linux-system",
+    "slug": "linux-virtualization-and-operations",
     "locales": [
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Linux System"
+      "vi": "Linux, ảo hóa và vận hành",
+      "en": "Linux, Virtualization & Operations"
     },
     "description": {
-      "vi": "Từ device node và boot tới systemd, quyền người dùng, log, storage và giám sát tài nguyên."
+      "vi": "Dùng mô hình hệ điều hành để hiểu boot, dịch vụ, shell, quyền, tài nguyên, máy ảo và container trong Linux.",
+      "en": "Apply operating-system models to Linux boot, services, shells, permissions, resources, virtual machines, and containers."
     },
     "prerequisites": {
-      "vi": "Nên học Process, I/O và File Systems; có thể đọc các bài theo thứ tự."
+      "vi": "Nắm process, bộ nhớ và filesystem. Có thể bắt đầu bằng phần dòng lệnh để làm quen công cụ rồi quay lại cơ chế sâu hơn.",
+      "en": "Understand processes, memory, and filesystems. You can start with the command-line section to learn the tools before returning to deeper mechanisms."
     },
     "prerequisiteTopics": [
-      "processes-and-scheduling",
-      "io-and-storage",
-      "file-systems"
+      "processes-scheduling-and-concurrency",
+      "io-storage-and-filesystems"
     ],
     "sections": [
       {
         "title": {
-          "vi": "Thiết bị, boot và dịch vụ"
+          "vi": "Thiết bị, boot và dịch vụ",
+          "en": "Devices, boot, and services"
         },
         "noteKeys": [
           "operating-system/linux-kernel-user-space-and-users",
@@ -890,7 +861,8 @@
       },
       {
         "title": {
-          "vi": "Quyền, log, storage và tài nguyên"
+          "vi": "Quyền, log, storage và tài nguyên",
+          "en": "Permissions, logs, storage, and resources"
         },
         "noteKeys": [
           "operating-system/linux-users-permissions-pam",
@@ -906,30 +878,11 @@
           "operating-system/linux-process-limits-ulimit",
           "operating-system/cpu-utilization-load-average-runnable"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "linux-tools-and-environment",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Linux Tools & Environment"
-    },
-    "description": {
-      "vi": "Dùng shell, command line và môi trường user an toàn; sau đó hiểu build tool cùng desktop services."
-    },
-    "prerequisites": {
-      "vi": "Nên học Linux System để biết process, quyền và filesystem."
-    },
-    "prerequisiteTopics": [
-      "linux-system"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Dòng lệnh và process"
+          "vi": "Dòng lệnh và process",
+          "en": "The command line and processes"
         },
         "noteKeys": [
           "operating-system/linux-command-line-basics",
@@ -942,7 +895,8 @@
       },
       {
         "title": {
-          "vi": "Script và môi trường"
+          "vi": "Script và môi trường",
+          "en": "Scripts and environments"
         },
         "noteKeys": [
           "operating-system/shell-scripting-reliability",
@@ -953,7 +907,8 @@
       },
       {
         "title": {
-          "vi": "Build và desktop"
+          "vi": "Build và desktop",
+          "en": "Building programs and desktop systems"
         },
         "noteKeys": [
           "operating-system/build-tools-and-linking",
@@ -963,32 +918,11 @@
           "operating-system/compiler-assembler-linker-pipeline",
           "operating-system/linux-desktop-sessions-display-server"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "virtualization-and-containers",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Virtualization & Containers"
-    },
-    "description": {
-      "vi": "Phân biệt VM với container, đi qua CPU/bộ nhớ ảo hóa rồi xem namespace, cgroup và ranh giới bảo mật."
-    },
-    "prerequisites": {
-      "vi": "Nên học Process, Memory và Linux System trước."
-    },
-    "prerequisiteTopics": [
-      "processes-and-scheduling",
-      "memory",
-      "linux-system"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Máy ảo và bộ nhớ hypervisor"
+          "vi": "Máy ảo và bộ nhớ hypervisor",
+          "en": "Virtual machines and hypervisor memory"
         },
         "noteKeys": [
           "operating-system/virtual-machines-and-hypervisors",
@@ -999,7 +933,8 @@
       },
       {
         "title": {
-          "vi": "Container và filesystem isolation"
+          "vi": "Container và filesystem isolation",
+          "en": "Containers and filesystem isolation"
         },
         "noteKeys": [
           "operating-system/container-namespaces-cgroups",
@@ -1010,23 +945,29 @@
     ]
   },
   {
-    "slug": "network-foundations",
+    "slug": "network-principles-and-protocols",
     "locales": [
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Network Foundations"
+      "vi": "Nguyên lý và giao thức mạng",
+      "en": "Network Principles & Protocols"
     },
     "description": {
-      "vi": "Học các tầng TCP/IP, địa chỉ IP, subnet và quyết định route/next hop."
+      "vi": "Theo một gói tin qua các lớp: frame, địa chỉ, định tuyến, IP, UDP và TCP; hiểu mất gói, cửa sổ và điều khiển tắc nghẽn.",
+      "en": "Follow a packet across frames, addressing, routing, IP, UDP, and TCP; understand loss, windows, and congestion control."
     },
     "prerequisites": {
-      "vi": "Không cần kiến thức trước; bắt đầu từ cách dữ liệu đi qua các tầng."
+      "vi": "Biết chương trình trao đổi byte và khái niệm địa chỉ; phần mở đầu xây mô hình mạng trước khi đi vào từng giao thức.",
+      "en": "Know that programs exchange bytes and use addresses; the opening section builds a network model before studying individual protocols."
     },
+    "prerequisiteTopics": [],
     "sections": [
       {
         "title": {
-          "vi": "Mô hình, địa chỉ và liên mạng"
+          "vi": "Mô hình, địa chỉ và liên mạng",
+          "en": "Models, addressing, and internetworking"
         },
         "noteKeys": [
           "network/internet-architecture-end-to-end-best-effort",
@@ -1037,30 +978,11 @@
           "network/cidr-subnetting-worked-examples",
           "network/bgp-path-selection-filtering"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "link-layer",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Link Layer"
-    },
-    "description": {
-      "vi": "Tìm hiểu Ethernet, Wi-Fi, switch, MTU và phân giải địa chỉ của next hop."
-    },
-    "prerequisites": {
-      "vi": "Nên học Network Foundations để phân biệt địa chỉ IP với địa chỉ link-layer."
-    },
-    "prerequisiteTopics": [
-      "network-foundations"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Frame, switching và VLAN"
+          "vi": "Frame, switching và VLAN",
+          "en": "Frames, switching, and VLANs"
         },
         "noteKeys": [
           "network/ethernet-wifi-switching-mtu",
@@ -1071,38 +993,29 @@
       },
       {
         "title": {
-          "vi": "Wi-Fi và neighbor resolution"
+          "vi": "Wi-Fi và neighbor resolution",
+          "en": "Wi-Fi and neighbor resolution"
         },
         "noteKeys": [
           "network/wifi-association-and-airtime",
           "network/arp-and-neighbor-discovery",
           "network/arp-cache-proxy-and-spoofing"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "ip-and-network-control",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "IP & Network Control"
-    },
-    "description": {
-      "vi": "Hiểu IPv4/IPv6 forwarding, MTU, cấu hình địa chỉ, ICMP và multicast."
-    },
-    "prerequisites": {
-      "vi": "Nên học Network Foundations và Link Layer trước."
-    },
-    "prerequisiteTopics": [
-      "network-foundations",
-      "link-layer"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "IP header, forwarding và fragment"
+          "vi": "Liên kết điểm-điểm và truy cập đường truyền",
+          "en": "Point-to-point links and network access"
+        },
+        "noteKeys": [
+          "network/ppp-link-negotiation-and-encapsulation",
+          "network/pppoe-discovery-and-session"
+        ]
+      },
+      {
+        "title": {
+          "vi": "IP header, forwarding và fragment",
+          "en": "IP headers, forwarding, and fragmentation"
         },
         "noteKeys": [
           "network/ip-packet-forwarding-fragmentation",
@@ -1112,7 +1025,8 @@
       },
       {
         "title": {
-          "vi": "IPv6 và cấu hình host"
+          "vi": "IPv6 và cấu hình host",
+          "en": "IPv6 and host configuration"
         },
         "noteKeys": [
           "network/ipv6-addressing-autoconfiguration",
@@ -1120,12 +1034,16 @@
           "network/dhcp-address-autoconfiguration",
           "network/dhcp-relay-renewal",
           "network/dhcpv6-slaac-and-address-lifecycle",
-          "network/path-mtu-discovery-black-hole"
+          "network/path-mtu-discovery-black-hole",
+          "network/nat64-dns64-translation",
+          "network/tunneling-and-overlay-networks",
+          "network/mobile-ip-home-and-care-of-address"
         ]
       },
       {
         "title": {
-          "vi": "Control plane, MTU và multicast"
+          "vi": "Control plane, MTU và multicast",
+          "en": "The control plane, MTU, and multicast"
         },
         "noteKeys": [
           "network/icmp-diagnostics-path-mtu",
@@ -1133,36 +1051,18 @@
           "network/ip-multicast-broadcast",
           "network/multicast-membership-igmp-mld"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "transport-layer",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Transport Layer"
-    },
-    "description": {
-      "vi": "Đi sâu UDP và TCP: byte stream, kết nối, reliability, flow control, congestion và server lifecycle."
-    },
-    "prerequisites": {
-      "vi": "Nên hiểu IP, route, MTU và socket ở mức cơ bản."
-    },
-    "prerequisiteTopics": [
-      "network-foundations",
-      "ip-and-network-control"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "UDP và TCP service model"
+          "vi": "UDP và TCP service model",
+          "en": "UDP and TCP service models"
         },
         "noteKeys": [
           "network/udp-datagrams-and-design",
           "network/udp-checksum-and-ipv6",
           "network/udp-fragmentation-path-mtu",
+          "network/udp-lite-partial-checksum",
+          "network/udp-server-socket-behavior",
           "network/tcp-service-byte-stream",
           "network/tcp-sequence-numbers-and-options",
           "network/tcp-options-mss-window-scaling",
@@ -1172,11 +1072,13 @@
       },
       {
         "title": {
-          "vi": "Kết nối và phục hồi loss"
+          "vi": "Kết nối và phục hồi loss",
+          "en": "Connections and loss recovery"
         },
         "noteKeys": [
           "network/tcp-connection-state-machine",
           "network/tcp-state-edge-cases",
+          "network/tcp-connection-attacks-and-defenses",
           "network/tcp-retransmission-rto-sack",
           "network/tcp-rtt-estimation-rto",
           "network/tcp-fin-time-wait-and-reset",
@@ -1185,7 +1087,8 @@
       },
       {
         "title": {
-          "vi": "Windows và congestion"
+          "vi": "Windows và congestion",
+          "en": "Windows and congestion"
         },
         "noteKeys": [
           "network/tcp-flow-control-windows",
@@ -1195,7 +1098,8 @@
       },
       {
         "title": {
-          "vi": "Vòng đời và server"
+          "vi": "Vòng đời và server",
+          "en": "Connection lifecycle and servers"
         },
         "noteKeys": [
           "network/tcp-keepalive-and-timeouts",
@@ -1205,28 +1109,31 @@
     ]
   },
   {
-    "slug": "network-services-and-security",
+    "slug": "network-services-security-and-operations",
     "locales": [
-      "vi"
+      "vi",
+      "en"
     ],
     "title": {
-      "vi": "Network Services & Security"
+      "vi": "Dịch vụ, bảo mật và vận hành mạng",
+      "en": "Network Services, Security & Operations"
     },
     "description": {
-      "vi": "Phân giải tên, quản lý firewall/NAT và chọn cơ chế bảo vệ đúng lớp."
+      "vi": "Kết nối giao thức với hệ thống thực tế qua DNS, TLS, firewall, NAT, công cụ Linux, mạng container và chia sẻ file.",
+      "en": "Connect protocols to real systems through DNS, TLS, firewalls, NAT, Linux tools, container networking, and file sharing."
     },
     "prerequisites": {
-      "vi": "Nên học Network Foundations, IP và Transport Layer trước."
+      "vi": "Nắm địa chỉ, routing, UDP và TCP trong Nguyên lý và giao thức mạng; biết dòng lệnh Linux khi tới phần thực hành.",
+      "en": "Understand addressing, routing, UDP, and TCP from Network Principles & Protocols; know the Linux command line for the practical sections."
     },
     "prerequisiteTopics": [
-      "network-foundations",
-      "ip-and-network-control",
-      "transport-layer"
+      "network-principles-and-protocols"
     ],
     "sections": [
       {
         "title": {
-          "vi": "DNS và name resolution"
+          "vi": "DNS và name resolution",
+          "en": "DNS and name resolution"
         },
         "noteKeys": [
           "network/dns-resolution-and-caching",
@@ -1235,12 +1142,14 @@
           "network/dnssec-dkim-integrity",
           "network/dns-recursive-resolution-delegation",
           "network/dns-troubleshooting-nxdomain-servfail",
-          "network/ntp-clock-synchronization"
+          "network/ntp-clock-synchronization",
+          "network/local-name-resolution-and-service-discovery"
         ]
       },
       {
         "title": {
-          "vi": "Policy, TLS và key trust"
+          "vi": "Policy, TLS và key trust",
+          "en": "Policy, TLS, and key trust"
         },
         "noteKeys": [
           "network/firewalls-nat-conntrack",
@@ -1254,33 +1163,11 @@
           "network/conntrack-nat-state-timeouts",
           "network/tls-certificate-name-validation-sni"
         ]
-      }
-    ]
-  },
-  {
-    "slug": "linux-networking-and-distributed-filesystems",
-    "locales": [
-      "vi"
-    ],
-    "title": {
-      "vi": "Linux Networking & Distributed Filesystems"
-    },
-    "description": {
-      "vi": "Cấu hình network trên Linux, vận hành service, chẩn đoán packet và truy cập filesystem qua mạng/container."
-    },
-    "prerequisites": {
-      "vi": "Nên học Link Layer, IP, Transport và Network Services & Security trước."
-    },
-    "prerequisiteTopics": [
-      "link-layer",
-      "ip-and-network-control",
-      "transport-layer",
-      "network-services-and-security"
-    ],
-    "sections": [
+      },
       {
         "title": {
-          "vi": "Linux interface, DNS và service"
+          "vi": "Linux interface, DNS và service",
+          "en": "Linux interfaces, DNS, and services"
         },
         "noteKeys": [
           "network/linux-network-interfaces-and-config",
@@ -1294,7 +1181,8 @@
       },
       {
         "title": {
-          "vi": "Filesystem phân tán"
+          "vi": "Filesystem phân tán",
+          "en": "Distributed filesystems"
         },
         "noteKeys": [
           "network/nfs-remote-file-semantics",
@@ -1305,10 +1193,41 @@
       },
       {
         "title": {
-          "vi": "Mạng container"
+          "vi": "Mạng container",
+          "en": "Container networking"
         },
         "noteKeys": [
           "network/container-networking"
+        ]
+      },
+      {
+        "title": {
+          "vi": "HTTP, gRPC và giao tiếp dịch vụ",
+          "en": "HTTP, gRPC, and Service Communication"
+        },
+        "noteKeys": [
+          "network/api-communication",
+          "network/http-messages-semantics-and-connections",
+          "network/http2-framing-streams-and-flow-control",
+          "network/grpc-protobuf-schema-and-evolution",
+          "network/grpc-call-lifecycle-metadata-and-status",
+          "network/grpc-channels-resolution-and-load-balancing",
+          "network/grpc-deadlines-cancellation-and-retries",
+          "network/grpc-streaming-and-backpressure",
+          "network/grpc-security-and-interceptors",
+          "network/grpc-observability-debugging-and-performance",
+          "network/grpc-go-testing-deployment-and-lifecycle"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Giao tiếp ứng dụng và truyền tệp",
+          "en": "Application communication and file transfer"
+        },
+        "noteKeys": [
+          "network/nat-traversal-stun-turn-ice",
+          "network/network-file-transfer-and-sharing",
+          "network/rsync-file-transfer-and-safe-sync"
         ]
       }
     ]
@@ -1327,14 +1246,6 @@
       "vi": "Học cách dữ liệu được mô hình hóa, lưu trên đĩa, truy vấn, giao dịch và phân tán qua nhiều node.",
       "en": "Learn how data is modeled, stored on disk, queried, transacted, and distributed across nodes."
     },
-    "source": {
-      "vi": "Sách nguồn chính: Database Internals",
-      "en": "Primary source: Database Internals"
-    },
-    "sourceNote": {
-      "vi": "Ba bài nền về mô hình dữ liệu và truy vấn được đặt ở đầu lộ trình, tổng hợp từ các chương tương ứng trong sách MySQL và PostgreSQL.",
-      "en": "Three foundation notes on data modeling and queries begin this path; they synthesize the corresponding chapters from the MySQL and PostgreSQL books."
-    },
     "prerequisites": {
       "vi": "Biết lập trình cơ bản và quen với dữ liệu dạng bảng là hữu ích; các bài đầu giải thích thuật ngữ cần thiết.",
       "en": "Basic programming and familiarity with tabular data help; early notes explain the terminology you need."
@@ -1342,11 +1253,16 @@
     "sections": [
       {
         "title": {
-          "vi": "Mô hình và lưu trữ",
-          "en": "Models and storage"
+          "vi": "Nền tảng, mô hình và lưu trữ",
+          "en": "Foundations, models, and storage"
         },
         "noteKeys": [
+          "database/database-fundamentals-and-system-map",
+          "database/database-workloads-requirements-and-capacity",
+          "database/database-deployment-and-cloud-storage",
           "database/relational-model-and-data-design",
+          "database/schema-migrations-backfills-and-rolling-upgrades",
+          "database/database-change-data-capture",
           "database/storage-models-and-pages",
           "database/btree-indexes-and-maintenance",
           "database/lsm-and-write-optimized-storage",
@@ -1364,9 +1280,15 @@
         },
         "noteKeys": [
           "database/acid",
+          "database/isolation-levels-and-concurrency-anomalies",
           "database/concurrency-control-mvcc-and-locks",
           "database/write-ahead-logging-and-recovery",
-          "database/buffer-management-and-aries-recovery"
+          "database/transaction-retries-and-idempotency",
+          "database/database-backups-and-recovery-objectives",
+          "database/database-restore-and-point-in-time-recovery",
+          "database/buffer-management-and-aries-recovery",
+          "database/database-correctness-testing-and-audits",
+          "database/database-security-privacy-and-data-lifecycle"
         ]
       },
       {
@@ -1375,8 +1297,29 @@
           "en": "Queries and performance"
         },
         "noteKeys": [
+          "database/sql-query-semantics-and-relational-operations",
+          "database/sql-joins-subqueries-and-null-semantics",
+          "database/sql-aggregation-ctes-and-window-functions",
+          "database/data-models-relational-document-key-value-and-graph",
+          "database/graph-data-models-and-query-languages",
+          "database/data-encoding-and-binary-formats",
+          "database/schema-compatibility-protobuf-and-avro",
           "database/query-processing-and-planning",
-          "database/index-design-and-query-performance"
+          "database/index-design-and-query-performance",
+          "database/materialized-views-and-incremental-maintenance",
+          "database/database-observability-and-performance-diagnosis"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Phân tích, tìm kiếm và chỉ mục chuyên biệt",
+          "en": "Analytics, Search, and Specialized Indexes"
+        },
+        "noteKeys": [
+          "database/analytical-schemas-and-dataframes",
+          "database/analytical-data-models-and-columnar-execution",
+          "database/full-text-search-and-inverted-indexes",
+          "database/vector-indexes-and-approximate-search"
         ]
       },
       {
@@ -1386,19 +1329,34 @@
         },
         "noteKeys": [
           "database/distributed-database-failures-and-consistency",
+          "database/replication-topologies-and-log-formats",
+          "database/replication-lag-session-guarantees-and-failover",
           "database/distributed-execution-and-shared-state",
           "database/distributed-time-links-and-delivery",
           "database/distributed-failure-detection",
           "database/distributed-leader-election",
           "database/distributed-consistency-models",
+          "database/sharding-routing-and-data-placement",
+          "database/shard-rebalancing-hotspots-and-secondary-indexes",
+          "database/physical-logical-clocks-and-database-ids",
           "database/replication-consistency-and-anti-entropy",
           "database/distributed-transaction-protocols",
           "database/distributed-transactions-and-consensus",
+          "database/distributed-locks-leases-and-fencing",
           "database/distributed-failure-detection-and-election",
           "database/distributed-replication-quorums-and-anti-entropy",
           "database/distributed-transactions-and-partitioning",
           "database/consensus-protocol-failure-traces",
           "database/distributed-consensus-algorithms"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Thiết kế và tổng hợp",
+          "en": "Design and synthesis"
+        },
+        "noteKeys": [
+          "database/database-design-case-study"
         ]
       }
     ]
@@ -1434,10 +1392,10 @@
         "noteKeys": [
           "database/mysql-architecture-and-storage-engines",
           "database/mysql-transactions-locking-and-innodb-mvcc",
-        "database/mysql-schema-and-data-types",
-        "database/mysql-data-types-and-schema-decisions",
-        "database/mysql-schema-evolution-and-derived-data",
-        "database/mysql-innodb-pages-and-flushing"
+          "database/mysql-schema-and-data-types",
+          "database/mysql-data-types-and-schema-decisions",
+          "database/mysql-schema-evolution-and-derived-data",
+          "database/mysql-innodb-pages-and-flushing"
         ]
       },
       {
@@ -1653,6 +1611,394 @@
     ],
     "prerequisiteTopics": [
       "database-systems"
+    ]
+  },
+  {
+    "slug": "go-backend-design-testing",
+    "locales": [
+      "vi",
+      "en"
+    ],
+    "title": {
+      "vi": "Thiết kế và xây dựng backend bằng Go",
+      "en": "Go Backend Design and Engineering"
+    },
+    "description": {
+      "vi": "Đi từ cách tổ chức code và chọn ranh giới đến design pattern, kiểm thử, thiết kế API, triển khai dịch vụ Go và thực hành vận hành. Mỗi phần giải thích quyết định qua hành vi, dữ liệu và lỗi cụ thể.",
+      "en": "Move from code organization and boundaries through design patterns, testing, API design, Go service implementation, orchestration, and engineering practice. Each section explains decisions through concrete behavior, data, and failure cases."
+    },
+    "prerequisites": {
+      "vi": "Nên nắm Go cơ bản và concurrency trong Go. Có thể mở bài API và kiểm thử trước khi học các phần triển khai dịch vụ.",
+      "en": "Know Go fundamentals and Go concurrency. You can start with API design and testing before moving into service implementation."
+    },
+    "prerequisiteTopics": [
+      "go-fundamentals",
+      "go-concurrency"
+    ],
+    "sections": [
+      {
+        "title": {
+          "vi": "Đọc và tổ chức code",
+          "en": "Reading and organizing code"
+        },
+        "noteKeys": [
+          "go/clean-go-naming-functions-and-comments",
+          "go/packages-cohesion-and-dependencies",
+          "go/plain-models-and-service-rules",
+          "go/consumer-interfaces-and-dependency-wiring",
+          "go/service-errors-and-recovery-policy",
+          "go/refactoring-behavior-and-change-safety",
+          "fundamentals/oop",
+          "fundamentals/solid",
+          "go/architecture-ports-adapters-and-data-boundaries"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Mẫu thiết kế trong Go",
+          "en": "Design patterns in Go"
+        },
+        "noteKeys": [
+          "go/strategy-functions-and-composition",
+          "go/observer-events-and-local-notification",
+          "go/decorator-middleware-and-instrumentation",
+          "go/factories-and-resource-construction",
+          "go/singletons-global-state-and-lifetime",
+          "go/command-jobs-and-invocation",
+          "go/adapter-facade-and-external-contracts",
+          "go/template-method-and-function-pipelines",
+          "go/iterator-composite-and-data-traversal",
+          "go/state-pattern-and-service-transitions",
+          "go/proxy-and-controlled-resource-access",
+          "go/compound-patterns-and-controller-design",
+          "go/bridge-and-implementation-variation",
+          "go/builder-and-prototype-data-construction",
+          "go/chain-of-responsibility-and-request-policy",
+          "go/flyweight-and-shared-immutable-data",
+          "go/interpreter-and-rule-language-boundaries",
+          "go/mediator-and-component-coordination",
+          "go/memento-and-state-snapshots",
+          "go/visitor-and-operation-extensibility"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Kiểm thử hành vi và chất lượng",
+          "en": "Behavioral testing and quality"
+        },
+        "noteKeys": [
+          "go/testing-behavior-boundaries-and-top-down",
+          "go/tdd-small-cycles-and-service-design",
+          "go/testing-fixtures-isolation-and-order",
+          "go/testing-fakes-mocks-and-real-adapters",
+          "go/testing-errors-partial-success-and-transactions",
+          "go/testing-time-concurrency-and-cancellation",
+          "go/testing-http-handlers-and-contracts",
+          "go/testing-database-and-external-boundaries",
+          "go/testing-fuzzing-properties-and-invariants",
+          "go/benchmarking-and-measuring-real-work"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Thiết kế hợp đồng API",
+          "en": "Designing API contracts"
+        },
+        "noteKeys": [
+          "go/api-capabilities-use-cases-and-resources",
+          "go/api-http-operations-and-representations",
+          "go/api-data-models-json-and-schemas",
+          "go/api-errors-and-problem-details",
+          "go/api-pagination-filtering-sorting-and-limits",
+          "go/api-idempotency-and-concurrent-updates",
+          "go/api-caching-conditional-requests-and-negotiation",
+          "go/api-bulk-operations-and-async-jobs",
+          "go/api-authentication-authorization-and-tenants",
+          "go/api-validation-security-and-resource-budgets",
+          "go/api-evolution-versioning-and-deprecation",
+          "go/api-openapi-design-and-reusable-schemas",
+          "go/api-guidelines-linting-and-design-reviews",
+          "go/api-documentation-sdk-and-developer-experience",
+          "go/api-hypermedia-vocabularies-and-affordances",
+          "go/api-hypermedia-clients-and-runtime-validation",
+          "go/api-hypermedia-workflows-and-progress",
+          "go/api-ecosystems-feedback-and-adoption",
+          "go/api-rest-rpc-graphql-webhooks-and-websockets",
+          "go/api-sessions-tokens-and-oauth-boundaries",
+          "go/api-webhook-delivery-signatures-and-replay"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Xây dịch vụ backend bằng Go",
+          "en": "Building Go backend services"
+        },
+        "noteKeys": [
+          "go/io-readers-writers-and-resource-lifetimes",
+          "go/runtime-limits-in-containers",
+          "go/http-server-routing-and-middleware",
+          "go/http-decoding-validation-and-error-mapping",
+          "go/service-usecases-transactions-and-repositories",
+          "go/sql-connections-context-and-resource-ownership",
+          "go/http-clients-deadlines-and-retry-safety",
+          "go/config-startup-wiring-and-cleanup",
+          "go/logging-tracing-metrics-in-go",
+          "go/graceful-shutdown-and-request-draining",
+          "go/profiling-cpu-memory-contention-and-traces",
+          "go/go-static-analysis-security-and-dependency-health"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Xây orchestrator từ đầu",
+          "en": "Building an orchestrator from first principles"
+        },
+        "noteKeys": [
+          "go/orchestrator-model-tasks-and-state",
+          "go/orchestrator-worker-and-container-runtime",
+          "go/orchestrator-worker-api-and-metrics",
+          "go/orchestrator-manager-and-dispatch",
+          "go/orchestrator-health-checks-and-reconciliation",
+          "go/orchestrator-scheduling-and-bin-packing",
+          "go/orchestrator-persistence-and-crash-recovery",
+          "go/orchestrator-cli-and-end-to-end-scenarios"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Thực hành nghề nghiệp",
+          "en": "Engineering practice"
+        },
+        "noteKeys": [
+          "go/ai-assisted-coding-and-verification",
+          "go/engineering-quality-security-and-responsibility",
+          "go/engineering-review-collaboration-and-feedback",
+          "go/continuous-delivery-ci-and-change-safety",
+          "go/estimation-maintenance-and-learning",
+          "go/software-craftsmanship-and-social-responsibility"
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "system-design-backend-architecture",
+    "locales": [
+      "vi",
+      "en"
+    ],
+    "title": {
+      "vi": "Thiết kế hệ thống và kiến trúc backend",
+      "en": "System Design and Backend Architecture"
+    },
+    "description": {
+      "vi": "Học cách biến yêu cầu thành kiến trúc: xác định tải và mục tiêu chất lượng, chọn ranh giới, xử lý giao tiếp và dữ liệu, thiết kế khả năng chịu lỗi, rồi tiến hóa và vận hành hệ thống.",
+      "en": "Turn requirements into architecture: define workload and quality goals, choose boundaries, handle communication and data, design for failure, then evolve and operate the system."
+    },
+    "prerequisites": {
+      "vi": "Nên hiểu HTTP và giao tiếp mạng cơ bản, transaction và các bảo đảm của database. Không cần chọn công nghệ trước khi xác định yêu cầu.",
+      "en": "Understand HTTP and basic network communication, database transactions, and their guarantees. You do not need to choose technologies before defining requirements."
+    },
+    "prerequisiteTopics": [
+      "network-principles-and-protocols",
+      "database-systems"
+    ],
+    "sections": [
+      {
+        "title": {
+          "vi": "Từ yêu cầu đến ranh giới kiến trúc",
+          "en": "From requirements to architecture boundaries"
+        },
+        "noteKeys": [
+          "system-design/backend-requirements-and-quality-attributes",
+          "system-design/capacity-latency-and-queueing",
+          "system-design/architecture-views-and-decisions",
+          "system-design/modular-monolith-and-business-boundaries",
+          "system-design/bounded-contexts-and-domain-ownership",
+          "system-design/architecture-boundaries-and-dependency-direction",
+          "system-design/service-boundaries-and-independent-deployment",
+          "system-design/team-topologies-conway-and-architecture"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Tích hợp service và nhất quán dữ liệu",
+          "en": "Service integration and data consistency"
+        },
+        "noteKeys": [
+          "system-design/service-communication-and-contract-boundaries",
+          "system-design/api-gateway-bff-and-composition",
+          "system-design/service-discovery-proxies-and-sidecars",
+          "system-design/sagas-compensation-and-business-invariants",
+          "system-design/saga-concurrency-and-recovery",
+          "system-design/dual-writes-outbox-and-publication-boundaries",
+          "system-design/cqrs-projections-and-query-consistency",
+          "system-design/event-sourcing-and-evolving-business-history",
+          "system-design/service-data-ownership-and-shared-databases",
+          "system-design/distributed-failures-clocks-and-guarantees"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Phục vụ tải, chịu lỗi và vận hành",
+          "en": "Serving load, handling failure, and operations"
+        },
+        "noteKeys": [
+          "system-design/replicated-services-load-balancing-and-sessions",
+          "system-design/sharding-routing-hotspots-and-scatter-gather",
+          "system-design/cache-design-invalidation-and-stampedes",
+          "system-design/ownership-leases-election-and-fencing",
+          "system-design/timeouts-retries-jitter-and-hedging",
+          "system-design/circuit-breakers-bulkheads-and-fallbacks",
+          "system-design/rate-limits-admission-and-backpressure",
+          "system-design/work-queues-batch-dags-and-coordination",
+          "system-design/serverless-event-handlers-and-boundaries",
+          "system-design/observability-slos-and-incident-reasoning",
+          "system-design/service-security-identity-and-secrets",
+          "system-design/distributed-testing-and-contract-confidence",
+          "system-design/deployment-rollouts-and-rollback-boundaries"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Di chuyển và tiến hóa hệ thống",
+          "en": "Migrating and evolving systems"
+        },
+        "noteKeys": [
+          "system-design/migration-goals-and-readiness",
+          "system-design/strangler-facades-and-anti-corruption-layers",
+          "system-design/database-decomposition-and-data-migration",
+          "system-design/microservice-growing-pains-and-governance",
+          "system-design/backend-design-case-study"
+        ]
+      }
+    ]
+  },
+  {
+    "slug": "messaging-kafka-event-driven",
+    "locales": [
+      "vi",
+      "en"
+    ],
+    "title": {
+      "vi": "Messaging, Kafka và kiến trúc hướng sự kiện",
+      "en": "Messaging, Kafka, and Event-Driven Architecture"
+    },
+    "description": {
+      "vi": "Bắt đầu từ ý nghĩa của message và durable log, đi sâu vào Kafka, rồi theo một sự kiện qua producer, broker, consumer, database và pipeline xử lý dữ liệu. Trọng tâm là thứ tự, lỗi, khả năng phát lại và ranh giới của các bảo đảm.",
+      "en": "Start with message semantics and durable logs, study Kafka, then follow an event through producers, brokers, consumers, databases, and data pipelines. The focus is ordering, failure, replay, and the boundaries of system guarantees."
+    },
+    "prerequisites": {
+      "vi": "Nên biết network/API, transaction database và các ranh giới service. Học System Design trước giúp hiểu outbox, saga và quyền sở hữu dữ liệu.",
+      "en": "Know networking and APIs, database transactions, and service boundaries. System Design provides useful context for outboxes, sagas, and data ownership."
+    },
+    "prerequisiteTopics": [
+      "network-principles-and-protocols",
+      "database-systems",
+      "system-design-backend-architecture"
+    ],
+    "sections": [
+      {
+        "title": {
+          "vi": "Message, event và các kiểu giao nhận",
+          "en": "Messages, events, and delivery models"
+        },
+        "noteKeys": [
+          "messaging/messages-commands-events-and-contracts",
+          "messaging/queues-pubsub-and-durable-logs",
+          "messaging/event-driven-topologies-and-data-ownership",
+          "messaging/message-delivery-ordering-and-processing",
+          "messaging/event-contracts-schemas-and-meaning"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Kafka từ record đến vận hành cluster",
+          "en": "Kafka from records to cluster operations"
+        },
+        "noteKeys": [
+          "messaging/kafka-records-topics-partitions-and-offsets",
+          "messaging/kafka-brokers-logs-and-storage",
+          "messaging/kafka-replication-isr-and-acknowledgements",
+          "messaging/kafka-kraft-metadata-and-controller",
+          "messaging/kafka-installation-configuration-and-capacity",
+          "messaging/kafka-producer-batching-partitioning-and-compression",
+          "messaging/kafka-producer-errors-retries-and-idempotence",
+          "messaging/kafka-consumer-polling-offsets-and-commits",
+          "messaging/kafka-consumer-groups-rebalancing-and-assignment",
+          "messaging/kafka-admin-apis-and-topic-lifecycle",
+          "messaging/kafka-transactions-and-exactly-once-boundaries",
+          "messaging/kafka-security-authentication-acls-and-encryption",
+          "messaging/kafka-monitoring-lag-and-bottlenecks",
+          "messaging/kafka-operations-upgrades-and-recovery",
+          "messaging/kafka-cross-cluster-mirroring-and-failover"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Consumer, retry và tích hợp nghiệp vụ",
+          "en": "Consumers, retries, and business integration"
+        },
+        "noteKeys": [
+          "messaging/consumer-idempotency-inbox-and-side-effects",
+          "messaging/outbox-cdc-and-event-publication",
+          "messaging/event-ordering-partition-keys-and-concurrency",
+          "messaging/retries-poison-messages-and-dead-letter-flows",
+          "messaging/replay-backfill-and-projection-rebuilds",
+          "messaging/event-driven-workflows-and-saga-execution",
+          "messaging/request-response-and-event-integration",
+          "messaging/event-processing-frameworks-and-deployment-choices",
+          "messaging/event-testing-failure-injection-and-contracts",
+          "messaging/event-platform-tooling-and-deployment"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Stream processing và trạng thái",
+          "en": "Stream processing and state"
+        },
+        "noteKeys": [
+          "messaging/batch-stream-models-and-data-integration",
+          "messaging/event-time-processing-time-and-watermarks",
+          "messaging/windows-aggregation-and-late-results",
+          "messaging/stream-joins-enrichment-and-state",
+          "messaging/state-stores-checkpoints-and-recovery",
+          "messaging/deterministic-processing-ordering-and-reprocessing",
+          "messaging/stream-delivery-correctness-and-exactly-once"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Data pipeline, chất lượng và bảo mật",
+          "en": "Data pipelines, quality, and security"
+        },
+        "noteKeys": [
+          "messaging/data-ingestion-full-incremental-and-readiness",
+          "messaging/connectors-cdc-and-pipeline-contracts",
+          "messaging/data-errors-duplicates-late-records-and-filtering",
+          "messaging/pipeline-idempotency-updates-and-immutable-data",
+          "messaging/data-enrichment-decoration-and-sessionization",
+          "messaging/data-flow-sequence-fan-in-fan-out-and-orchestration",
+          "messaging/data-partitioning-layout-and-representation",
+          "messaging/data-quality-enforcement-and-schema-consistency",
+          "messaging/data-observability-freshness-and-lineage",
+          "messaging/data-security-access-deletion-and-connectivity"
+        ]
+      },
+      {
+        "title": {
+          "vi": "Data mesh và data product",
+          "en": "Data mesh and data products"
+        },
+        "noteKeys": [
+          "messaging/data-mesh-domains-and-data-products",
+          "messaging/streaming-data-products-and-asyncapi",
+          "messaging/federated-governance-metadata-and-policies",
+          "messaging/self-service-data-platform-and-teams",
+          "messaging/streaming-data-mesh-architecture-and-practice",
+          "messaging/feature-stores-online-offline-and-data-consistency",
+          "messaging/messaging-backend-case-study"
+        ]
+      }
     ]
   }
 ]

@@ -9,7 +9,7 @@ seriesOrder: 9
 tags: ["linear-search", "binary-search", "lower-bound", "invariant", "go"]
 description: "Từ quét tuyến tính đến lower bound, upper bound và tìm đáp án bằng một predicate đơn điệu."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Với `[1,2,2,4]`, tìm giá trị 2 có thể trả index 1 hoặc 2 nếu chỉ hỏi “có một vị trí nào không?”. Nhưng nếu cần đếm số lần xuất hiện hoặc chèn trước mọi số 2, ta cần vị trí đầu tiên. Binary search trở nên dễ kiểm soát hơn khi đầu ra được định nghĩa là một **ranh giới** chính xác.
@@ -83,8 +83,46 @@ Với đầu vào không rỗng như trên, max tải là cận dưới và tổ
 
 Nếu mỗi kiểm tra đọc n công việc và miền ứng viên nguyên có R giá trị, tổng O(n log R) lần công việc, phụ tùy predicate. Không được chỉ ghi O(log R) rồi quên chi phí một lần mô phỏng.
 
-## Tự suy luận ở biên
+## Tự suy luận bằng cách giữ một bất biến
 
 **1.** Viết upper bound để đếm 2 trong `[1,2,2,2,5]`. **2.** Tìm căn bậc hai nguyên của x không âm mà không tính `mid*mid`. **3.** Vì sao không bỏ nửa dãy chưa sắp bằng một so sánh ở giữa?
 
-**Giải thích:** Upper bound dùng `<=`, trả 4; lower bound trả 1, hiệu là 3. Với mid>0, `mid²≤x` tương đương `mid≤x/mid` trong số học nguyên không âm; xử lý mid=0 riêng để tránh chia 0 và tránh biên x+1 tràn khi x cực đại. Có thể tìm giá trị lớn nhất thỏa điều kiện, hoặc true đầu tiên của điều kiện đối lập với quy ước biên tương ứng. Trên dãy chưa sắp, a[mid]<target không nói phần bên trái cũng nhỏ: một target có thể nằm bất kỳ bên nào. Chính thứ tự hoặc tính đơn điệu, không phải phép chia đôi, cho phép loại cả vùng.
+**1.** Upper bound dùng `<=`, trả 4; lower bound trả 1, nên số lần xuất hiện là `4-1=3`.
+
+**2.** Ta giữ đáp án trong đoạn đóng `[lo,hi]`, bắt đầu bằng `[0,x]`: căn bậc hai nguyên của x chắc chắn không âm và không lớn hơn x. Mỗi bước chọn midpoint làm tròn lên. Nếu `mid²≤x`, mid vẫn có thể là đáp án nên giữ nó bằng cách đặt `lo=mid`. Nếu `mid²>x`, mid và mọi số lớn hơn đều quá lớn nên đặt `hi=mid-1`.
+
+Không tính trực tiếp `mid*mid`, vì phép nhân có thể tràn trước khi ta so sánh. Với `mid>0`, điều kiện tương đương là `mid≤x/mid`; phép chia nguyên làm tròn xuống. Khi vòng lặp còn chạy, midpoint làm tròn lên luôn lớn hơn 0, nên không chia cho 0. Nếu `x=0`, đoạn ban đầu đã có `lo=hi=0` và vòng lặp không chạy.
+
+```go
+func FloorSqrt(x uint64) uint64 {
+	lo, hi := uint64(0), x
+	for lo < hi {
+		diff := hi - lo
+		mid := lo + diff/2 + diff%2 // midpoint làm tròn lên
+		if mid <= x/mid {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
+}
+```
+
+Với `x=26`, các khoảng thu hẹp như sau:
+
+| `lo` | `hi` | `mid` | So sánh không nhân | Cập nhật |
+| ---: | ---: | ---: | --- | --- |
+| 0 | 26 | 13 | `13 <= 26/13` → `13 <= 2`, sai | `hi=12` |
+| 0 | 12 | 6 | `6 <= 26/6` → `6 <= 4`, sai | `hi=5` |
+| 0 | 5 | 3 | `3 <= 26/3` → `3 <= 8`, đúng | `lo=3` |
+| 3 | 5 | 4 | `4 <= 26/4` → `4 <= 6`, đúng | `lo=4` |
+| 4 | 5 | 5 | `5 <= 26/5` → `5 <= 5`, đúng | `lo=5` |
+
+Đáp án luôn nằm trong `[lo,hi]`: khi mid bình phương còn không vượt x, căn nguyên không thể nhỏ hơn mid; khi vượt x, căn phải nhỏ hơn mid. Midpoint làm tròn lên bảo đảm đoạn giảm ở cả hai nhánh. Khi `lo=hi`, giá trị duy nhất còn lại là `floor(sqrt(x))`. Mỗi lượt chia đôi khoảng nên có O(log(x+1)) bước; với `uint64`, nhiều nhất 64 lượt. Hàm dùng O(1) bộ nhớ. Ta tính midpoint bằng `lo + diff/2 + diff%2`: `diff/2 + diff%2` là `ceil(diff/2)` nhưng không cần cộng thêm 1 vào `diff`, và midpoint luôn nằm trong `[lo,hi]`. Cách này tránh cộng `lo+hi` hoặc `diff+1`, vốn có thể tràn ở biên lớn nhất.
+
+**3.** Trên dãy chưa sắp, `a[mid]<target` không cho biết các phần tử ở bên trái cũng nhỏ hơn target. Target có thể ở bất cứ phía nào. Thứ tự hoặc tính đơn điệu mới là lý do cho phép loại cả một vùng.
+
+## Nguồn tham khảo
+
+- Tài liệu chuẩn Go, [`sort.Search`](https://pkg.go.dev/sort#Search): predicate phải có dạng một đoạn false theo sau bởi một đoạn true; hàm trả vị trí true đầu tiên hoặc `n` nếu không có. Đây là cùng mô hình biên được dùng để giải thích lower bound ở trên.

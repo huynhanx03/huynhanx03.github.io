@@ -1,68 +1,92 @@
 ---
-title: "IP packet, forwarding và fragmentation"
+title: "IP forwarding: từ route đến next hop"
 category: "Network"
-tags: ["network", "ip", "forwarding", "mtu"]
-description: "Đọc header IP ở mức khái niệm, lần qua router và hiểu fragment cùng Path MTU Discovery."
-updated: 2026-10-16
+tags: ["network", "ip", "forwarding", "routing", "mtu"]
+description: "Theo một IP packet qua host và router, từ route lookup đến next hop, interface và frame mới."
+updated: 2026-10-28
+sources:
+  - title: "Requirements for IP Version 4 Routers (RFC 1812)"
+    url: "https://www.rfc-editor.org/rfc/rfc1812.html"
+  - title: "Default Address Selection for IPv6 (RFC 6724)"
+    url: "https://www.rfc-editor.org/rfc/rfc6724.html"
+  - title: "Host Requirements (RFC 1122)"
+    url: "https://www.rfc-editor.org/rfc/rfc1122.html"
+  - title: "ip-route(8)"
+    url: "https://man7.org/linux/man-pages/man8/ip-route.8.html"
 translationKey: "network/ip-packet-forwarding-fragmentation"
 ---
 
-IP cung cấp dịch vụ datagram best-effort: cố gắng chuyển packet từ nguồn tới đích qua nhiều mạng, nhưng không bảo đảm packet tới, đúng thứ tự hay chỉ xuất hiện một lần. Reliability thường được xử lý ở tầng trên như TCP hoặc ứng dụng.
+IP chỉ hứa **cố gắng chuyển datagram** tới đích. Nó không tạo một kết nối có trạng thái ở các router, không bảo đảm packet tới nơi, đúng thứ tự hay chỉ xuất hiện một lần. Nếu ứng dụng cần reliability, nó phải dùng cơ chế ở tầng trên như TCP hoặc tự xây trong protocol của mình.
 
-## Header và chuyển tiếp
+Khi đọc đường đi, hãy tách hai câu hỏi: **IP sẽ gửi packet về đâu tiếp theo?** và **link hiện tại cần frame gửi tới MAC nào?** Route quyết định next hop; Ethernet/Wi-Fi chỉ chở packet tới next hop trên một link.
 
-IPv4 header chứa source/destination address, protocol, TTL, total length, identification/fragment fields và checksum header. IPv6 có header cơ bản khác, dùng Next Header và Hop Limit; một số chức năng chuyển qua extension header. Router đọc địa chỉ đích, tra route, giảm TTL/Hop Limit và forward hoặc loại packet.
+## Router xử lý packet như thế nào?
 
-IP address gắn với interface theo cấu hình; host nhiều interface có thể có nhiều địa chỉ và route. Source address được chọn theo policy/route, không phải lúc nào cũng “IP duy nhất của máy”.
+Với packet cần forward, một router thường thực hiện các bước sau:
 
-## Route chọn đường, frame chở từng chặng
+1. Kiểm tra header và xác định địa chỉ đích IP.
+2. Áp dụng policy/routing table để tìm route phù hợp nhất.
+3. Chọn next hop và interface ra; route kết nối trực tiếp có thể không cần router trung gian.
+4. Nếu link cần địa chỉ lớp 2, tìm MAC của next hop trong neighbor table hoặc phân giải nó bằng ARP/IPv6 ND.
+5. Giảm TTL IPv4 hoặc Hop Limit IPv6. Nếu giá trị hết, packet bị loại; router thường gửi ICMP Time Exceeded nếu policy cho phép.
+6. Tạo frame lớp liên kết mới cho link ra. Router không chuyển tiếp nguyên frame nhận được.
 
-Forwarding table thường có destination prefix, mask/prefix length, next hop và interface. Kernel so địa chỉ đích với các route khớp rồi dùng **longest-prefix match**: route cụ thể hơn thắng route tổng quát; default route chỉ là đường dự phòng rộng nhất. Nếu có nhiều route cùng độ dài prefix, metric, policy routing hoặc quy tắc của hệ điều hành quyết định thêm.
+Địa chỉ IP nguồn/đích thường giữ nguyên qua các router IP thông thường. NAT có thể sửa địa chỉ hoặc port; tunnel thêm header IP ngoài; một số routing extension có thể ảnh hưởng địa chỉ đích trong quá trình xử lý. Những thay đổi đó cần được nhận diện riêng, không nên nhầm với hành vi forwarding cơ bản.
 
-Route `on-link`/connected thường gửi thẳng tới peer trên link. Route có gateway gửi tới next-hop router. IP source/destination thường giữ nguyên trên các hop; riêng NAT, tunnel hoặc cơ chế đặc biệt có thể thay đổi chúng. Link-layer frame được tạo lại trên mỗi link và MAC destination mỗi lần là MAC của next hop trên link đó. Switch chuyển frame theo MAC; router đọc IP đích, tra route và tạo frame mới cho chặng tiếp theo.
+## Route lookup: chọn prefix khớp cụ thể nhất
 
-Khi một IP packet tới host, host kiểm tra nó có địa chỉ đích cục bộ hay không. Nếu packet không dành cho host, máy chỉ forward tiếp khi được cấu hình làm router; host thông thường loại packet đó. Router cũng có thể trả ICMP khi thiếu route hoặc TTL/Hop Limit hết, nhưng có trường hợp im lặng loại packet theo policy.
+Forwarding table ánh xạ một đích hoặc prefix tới next hop, interface và các thuộc tính khác. Router chọn **longest-prefix match**: trong các route khớp địa chỉ đích, prefix có nhiều bit cố định nhất thắng.
 
-## Host nhiều interface
+Ví dụ, bảng có `10.0.0.0/8 via R1` và `10.20.0.0/16 via R2`. Đích `10.20.3.4` khớp cả hai, nhưng `/16` cụ thể hơn nên chọn R2. Route `0.0.0.0/0` hoặc `::/0` là default route: chỉ thắng khi không có route khớp cụ thể hơn. Nếu nhiều route cùng prefix length, metric, policy routing, ECMP và quy tắc của hệ điều hành/thiết bị có thể quyết định hoặc phân phối traffic.
 
-Máy có nhiều interface cần quyết định địa chỉ nguồn, interface gửi và cách nhận packet. **Strong host model** gắn việc nhận/gửi địa chỉ IP chặt với interface sở hữu địa chỉ đó; **weak host model** cho phép một địa chỉ cục bộ được dùng/nhận qua interface khác. Hành vi thực tế phụ thuộc OS, cấu hình và routing policy; nó ảnh hưởng multihoming, firewall và nguy cơ traffic đi vào interface ngoài dự kiến.
+Direct/on-link route đưa datagram tới một host trên link hiện tại; route có gateway đưa nó tới router kế tiếp. Route không nhất thiết mô tả toàn bộ con đường tới đích: mỗi router chỉ chọn bước tiếp theo từ vị trí của mình.
 
-Khi ứng dụng không chỉ định địa chỉ nguồn, hệ điều hành thường chọn dựa trên route/interface, scope, trạng thái địa chỉ và policy; IPv6 càng cần để ý vì một interface có thể có nhiều địa chỉ cùng scope khác nhau. Nếu kết nối sai đường hoặc không nhận được phản hồi, kiểm tra route được chọn, source address, interface và policy lọc cùng nhau thay vì chỉ xem IP đích.
+## IP packet và frame thay đổi ra sao qua các hop?
 
-## Fragmentation IPv4
+Giả sử máy A gửi tới server B qua router R1 rồi R2. IP destination thường vẫn là B trên các link. Nhưng frame trên A→R1 có destination MAC của R1; frame trên R1→R2 có destination MAC của R2; frame trên R2→B có destination MAC của B. Mỗi router đọc packet IP, chọn next hop mới và đóng gói lại cho link kế tiếp.
 
-Nếu packet IPv4 lớn hơn MTU của link kế tiếp, router có thể fragment nếu cờ DF không đặt và cấu hình cho phép. Fragment mang offset/identification để đích lắp lại; mất một fragment có thể khiến toàn datagram không dùng được. Reassembly thường ở destination, tăng độ nhạy với loss và tốn buffer.
+Switch chuyển frame trong một link/VLAN dựa trên MAC. Router kết thúc frame của link vào, xử lý IP header và tạo frame của link ra. Vì thế MAC nguồn/đích thường đổi ở từng hop, trong khi địa chỉ IP đầu-cuối thường không đổi.
 
-IPv6 router không fragment packet. Sender cần biết MTU path và dùng Fragment header nếu cần phân mảnh đầu-cuối theo cơ chế phù hợp. Vì vậy Path MTU Discovery/ICMP quan trọng.
+## Host nhận hay forward packet?
 
-## Path MTU Discovery và black hole
+Host nhận packet trước hết kiểm tra đích có phải địa chỉ local, broadcast hoặc multicast mà nó tham gia hay không. Packet dành cho host được chuyển tới protocol kế tiếp theo Protocol/Next Header. Packet không dành cho host chỉ được forward khi IP forwarding được bật; máy client thông thường loại packet đó. Nếu không tìm được route, thiết bị có thể gửi ICMP unreachable; firewall hoặc policy cũng có thể loại im lặng.
 
-Sender gửi packet theo MTU ước lượng; router gặp link nhỏ hơn có thể gửi ICMP báo “too big” (IPv6) hoặc fragmentation-needed (IPv4 DF). Sender hạ kích thước payload phù hợp. Nếu firewall chặn thông điệp cần thiết, small packets chạy nhưng packet lớn bị drop lặp lại — PMTU black hole.
+Trên Linux, `ip route get 203.0.113.10` hỏi kernel sẽ dùng route, interface và source nào cho một đích IPv4. Với IPv6 có thể dùng `ip -6 route get 2001:db8::10`; thêm `from <source>` khi cần kiểm tra một source address cụ thể. Đây là cách hữu ích để phân biệt lỗi route với lỗi phân giải neighbor hoặc firewall.
 
-MSS TCP là giới hạn payload TCP đã thương lượng/điều chỉnh, dựa vào MTU và header. Tuning MSS có thể là workaround trong topology cụ thể, nhưng cần tìm nguyên nhân MTU/ICMP thay vì áp dụng mù.
+## Máy có nhiều interface và nhiều địa chỉ
 
-## Best effort và lớp khác
+Một host nhiều interface có thể có nhiều địa chỉ và nhiều route. Cần xem đồng thời route đã chọn, interface ra, source address, scope, trạng thái địa chỉ và policy lọc. Link-local IPv6 chỉ có ý nghĩa trên một link, vì vậy lệnh hoặc ứng dụng phải xác định interface/scope phù hợp.
 
-IP checksum IPv4 bảo vệ header, không bảo vệ payload end-to-end. Link checksum chỉ theo từng link và packet có thể đổi frame qua router. TCP checksum bao phủ segment và pseudo-header; TLS xác thực nội dung ứng dụng theo session. Mỗi lớp có phạm vi khác nhau.
+**Strong host model** gắn chặt địa chỉ với interface sở hữu nó khi gửi/nhận; **weak host model** cho phép địa chỉ local được nhận hoặc dùng qua interface khác. Đây là hai cách mô tả hành vi, không phải nút chọn giống nhau trên mọi hệ điều hành. Hành vi thật phụ thuộc OS, cấu hình, firewall và policy routing; không nên dựa vào giả định mặc định mà chưa kiểm tra máy đang chạy.
+
+Khi ứng dụng không chọn source address, hệ điều hành chọn một địa chỉ phù hợp với route và destination. IPv6 có quy tắc mặc định trong RFC 6724: xét khả năng dùng được, scope, địa chỉ preferred hay deprecated, nhãn policy, interface và prefix chung; quản trị viên hoặc ứng dụng có thể điều chỉnh policy. Khi DNS trả nhiều địa chỉ, thứ tự thử IPv4/IPv6 còn do thuật toán ứng dụng quyết định. Vì vậy “có route tới server” chưa bảo đảm connection dùng đúng source hoặc đúng address family.
+
+## Fragmentation và kích thước packet
+
+Nếu IPv4 datagram lớn hơn MTU của link ra, router có thể chia nó thành fragments khi cờ DF không cấm và thiết bị cho phép. Đích mới lắp datagram; mất một fragment có thể làm cả datagram không dùng được. IPv6 router không fragment packet đang forward: nguồn nhận ICMPv6 Packet Too Big, giảm kích thước hoặc chủ động tạo Fragment header khi protocol cần.
+
+Trong hệ thống hiện nay, thiết kế thường cố tránh IP fragmentation ngoài dự kiến bằng PMTUD/PLPMTUD và packet sizing phù hợp. ICMP lỗi cần thiết phải tới được sender; chặn chúng có thể làm handshake nhỏ chạy nhưng dữ liệu lớn bị treo. Xem [IPv4 fragmentation](/vi/notes/network/ipv4-fragmentation-details/) và [Path MTU Discovery](/vi/notes/network/path-mtu-discovery-black-hole/) để lần từng bước.
 
 ## Tóm tắt
 
-- IP chuyển datagram best-effort, không tự cung cấp reliability.
-- Router forward dựa trên địa chỉ đích và route, giảm TTL/Hop Limit.
-- Longest-prefix match chọn route cụ thể nhất; default route chỉ dùng khi không có route phù hợp hơn.
-- Địa chỉ IP là đầu-cuối, còn địa chỉ link-layer hướng tới next hop và đổi theo từng link.
-- IPv4 có thể fragment theo điều kiện; IPv6 router không fragment.
-- PMTUD cần ICMP cần thiết; chặn sai có thể tạo black hole.
-- Checksum từng tầng bảo vệ phạm vi khác nhau.
+- Route lookup chọn next hop cho mỗi chặng; nó không lưu cả đường đi đầu-cuối trong mỗi packet.
+- Longest-prefix match chọn route khớp cụ thể nhất; metric/policy xử lý các trường hợp còn hòa.
+- Router giảm TTL/Hop Limit, rồi tạo frame mới cho interface ra.
+- MAC destination hướng tới next hop của link hiện tại; IP destination thường vẫn là host cuối.
+- Host chỉ forward packet không dành cho mình khi được cấu hình làm router.
+- Multi-homing cần kiểm tra route, source address, interface, scope và policy cùng nhau.
+- MTU nhỏ có thể dẫn tới ICMP, PMTUD hoặc fragmentation; IPv6 router không fragment.
 
 ## Tự kiểm tra
 
-**IP bảo đảm packet đến đích theo đúng thứ tự?** Không.
+**Đích là `10.20.3.4`; route `/8` và `/16` cùng khớp. Route nào thắng?** `/16`, vì dài và cụ thể hơn.
 
-**IPv6 router fragment packet khi MTU nhỏ?** Không; sender cần xử lý PMTU/fragmentation.
+**Sau router đầu tiên, Ethernet destination có còn là MAC của host nguồn?** Không. Mỗi link dùng MAC của next hop trên link đó.
 
-**Ethernet FCS bảo vệ payload xuyên mọi router?** Không; FCS được tính lại trên từng link.
+**Máy có địa chỉ local trên một interface thì luôn nhận packet gửi tới địa chỉ đó từ mọi interface?** Không; còn phụ thuộc host model, OS và policy.
+
+**Nếu IPv6 packet quá lớn cho link tiếp theo, router chia nó thành mảnh?** Không. Router báo Packet Too Big; sender điều chỉnh packet hoặc tự phân mảnh theo yêu cầu.
 
 ## Đọc tiếp
 
-ICMP cung cấp lỗi và chẩn đoán cho IP, ngoài chức năng ping.
+Để xem từng bit của header và checksum, đọc [header IPv4 và IPv6](/vi/notes/network/ipv4-header-and-options/).

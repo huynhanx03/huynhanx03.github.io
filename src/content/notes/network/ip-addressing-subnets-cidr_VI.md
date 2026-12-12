@@ -3,11 +3,44 @@ title: "Địa chỉ IP, subnet và CIDR"
 category: "Network"
 tags: ["network", "ip", "subnet", "cidr"]
 description: "Đọc prefix, xác định địa chỉ cùng mạng và hiểu địa chỉ interface khác địa chỉ network/broadcast."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "Classless Inter-domain Routing (CIDR) (RFC 4632)"
+    url: "https://www.rfc-editor.org/rfc/rfc4632.html"
+  - title: "Address Allocation for Private Internets (RFC 1918)"
+    url: "https://www.rfc-editor.org/rfc/rfc1918.html"
+  - title: "IPv4 Special-Purpose Address Space (IANA Registry)"
+    url: "https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml"
+  - title: "IPv6 Special-Purpose Address Space (IANA Registry)"
+    url: "https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml"
+  - title: "Unique Local IPv6 Unicast Addresses (RFC 4193)"
+    url: "https://www.rfc-editor.org/rfc/rfc4193.html"
+  - title: "Deprecating Site Local Addresses (RFC 3879)"
+    url: "https://www.rfc-editor.org/rfc/rfc3879.html"
 translationKey: "network/ip-addressing-subnets-cidr"
 ---
 
-IP address gắn với interface và được diễn giải cùng prefix length. Prefix cho biết bao nhiêu bit đầu xác định network; phần còn lại phân biệt địa chỉ trong prefix. CIDR viết dạng `address/prefix`, chẳng hạn `192.0.2.17/24`.
+Địa chỉ IP được gán cho interface và phải được đọc cùng prefix length. Một máy có thể có nhiều interface, nhiều địa chỉ trên cùng interface, hoặc địa chỉ ảo; vì vậy IP không tự nhận diện một máy hay một người dùng. Prefix cho biết bao nhiêu bit đầu xác định mạng, còn các bit sau phân biệt địa chỉ bên trong prefix. CIDR viết dạng `address/prefix`, chẳng hạn `192.0.2.17/24`.
+
+## Lớp địa chỉ IPv4: cách chia cũ
+
+Trước CIDR, IPv4 thường được chia theo **lớp địa chỉ**. Vài bit đầu của địa chỉ cho biết lớp; mỗi lớp unicast có ranh giới network/host cố định:
+
+| Lớp | Bit đầu | Dải địa chỉ lịch sử | Ranh giới mặc định | Vai trò |
+| --- | --- | --- | --- | --- |
+| A | `0` | `0.0.0.0`–`127.255.255.255` | `/8` | Unicast; `0/8` và `127/8` có mục đích đặc biệt, không phải dải host thông thường |
+| B | `10` | `128.0.0.0`–`191.255.255.255` | `/16` | Unicast |
+| C | `110` | `192.0.0.0`–`223.255.255.255` | `/24` | Unicast |
+| D | `1110` | `224.0.0.0`–`239.255.255.255` | Không chia network/host như A–C | IPv4 multicast |
+| E | `1111` | `240.0.0.0`–`255.255.255.255` | Không dùng như subnet unicast thông thường | Phần lớn được dành riêng; `255.255.255.255` là limited broadcast |
+
+Các lớp A, B, C cấp những khối quá lớn hoặc quá nhỏ cho nhiều tổ chức. CIDR thay cách suy ra ranh giới từ lớp bằng prefix ghi rõ như `/19` hay `/27`; vì vậy trong mạng hiện nay, hãy đọc prefix và route thay vì đoán lớp từ octet đầu. Bảng này giúp hiểu các sách cũ, cấu hình cũ và thuật ngữ “classful”, không phải cách thiết kế subnet mới.
+
+## Prefix giúp router chọn đường như thế nào?
+
+Prefix length là phần bắt buộc để hiểu phạm vi của địa chỉ. Chẳng hạn, `10.1.2.3/24` cho biết 24 bit đầu là prefix; chỉ nhìn `10.1.2.3` thì chưa thể kết luận địa chỉ nào cùng subnet. CIDR cho phép mạng dùng các block có kích thước khác nhau thay vì buộc mọi mạng theo một vài kích thước cố định.
+
+Router so khớp địa chỉ đích với các prefix trong bảng định tuyến. Nếu nhiều route cùng khớp, longest-prefix match ưu tiên route cụ thể nhất; các prefix liền nhau chỉ gộp được khi bit của chúng căn hàng chính xác. Vì vậy prefix ảnh hưởng trực tiếp tới route được chọn, traffic đi qua next hop nào và số lượng route cần quảng bá.
 
 ## Tính prefix IPv4
 
@@ -15,23 +48,29 @@ IPv4 có 32 bit. Prefix `/24` giữ 24 bit network và còn 8 bit host. Subnet m
 
 Prefix nhỏ hơn có nhiều bit host hơn và bao phủ phạm vi lớn hơn. Số địa chỉ host dùng được phụ thuộc prefix và quy ước; `/31` có thể dùng cho point-to-point theo RFC, `/32` biểu diễn một host route. Tránh quy tắc đơn giản “luôn trừ 2” cho mọi prefix.
 
-### Class A/B/C là lịch sử, không dùng để suy prefix hiện nay
+## Địa chỉ cùng prefix sẽ đi theo đường nào?
 
-IPv4 từng chia unicast thành class A, B, C với ranh giới mặc định `/8`, `/16`, `/24`; class D dành cho multicast và class E được giữ lại. Kích thước block cố định khiến nhiều tổ chức bị cấp quá nhiều hoặc quá ít địa chỉ. Subnetting cho phép chia block cục bộ, còn VLSM cho phép subnet trong cùng site có prefix khác nhau. CIDR bỏ cách phân lớp này để cấp block theo nhu cầu và quảng bá prefix ra hệ thống định tuyến. Vì vậy, octet đầu tiên không cho biết subnet mask của một địa chỉ hiện nay.
+Host dùng prefix và routing table để tìm route cho đích. Khi route phù hợp nói đích on-link, host tìm địa chỉ link-layer của peer rồi gửi frame trực tiếp. Khi route chỉ ra next hop, frame được gửi tới router; IP packet vẫn mang địa chỉ IP của host cuối. Longest-prefix match ưu tiên route có prefix dài nhất, còn metric và policy routing có thể quyết định giữa nhiều route cùng phù hợp.
 
-## Cùng subnet hay cần router?
+Ví dụ, host `192.0.2.10/24` muốn tới `192.0.2.80`: route connected `/24` thường đánh dấu đích on-link, nên ARP tìm MAC của peer. Khi gửi tới `198.51.100.20`, host tra route; nếu không có route cụ thể hơn, default route chọn gateway và ARP tìm MAC gateway. Trên Linux, `ip route get ADDRESS` cho thấy route thực tế cho một đích.
 
-Host áp dụng mask/prefix lên địa chỉ đích để quyết định đích thuộc on-link prefix không. Nếu cùng link, nó cần tìm địa chỉ link-layer của peer rồi gửi frame trực tiếp. Nếu ngoài prefix, host tra route để chọn next hop, có thể là gateway của một route cụ thể hoặc default gateway. IP packet vẫn hướng tới IP cuối; default route chỉ dùng khi không có route phù hợp cụ thể hơn.
+## Private, shared và special-use
 
-Ví dụ, host `192.0.2.10/24` muốn tới `192.0.2.80`: cùng `/24`, nên ARP tìm MAC của peer. Muốn tới `198.51.100.20`: ngoài prefix, host dùng route/default gateway và tìm MAC gateway.
+Một vài dải IPv4 thường gặp có mục đích khác nhau:
 
-## Private, public và special-use
+| Prefix | Mục đích | Điều cần nhớ |
+| --- | --- | --- |
+| `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | Private-use theo RFC 1918 | Có thể được nhiều tổ chức dùng lại; không có định danh toàn cầu duy nhất |
+| `127.0.0.0/8` | Loopback | Gói gửi tới đây quay về chính host |
+| `169.254.0.0/16` | Link-local | Chỉ có ý nghĩa trên link cục bộ; router không chuyển tiếp như địa chỉ Internet |
+| `100.64.0.0/10` | Shared address space | Thường dùng giữa khách hàng và nhà mạng; không phải một dải RFC 1918 |
+| `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | Documentation | Dành cho ví dụ và tài liệu; không dùng làm địa chỉ dịch vụ Internet thật |
 
-Một số IPv4 prefix được dành cho private network (RFC1918), loopback, link-local, documentation và multicast. Private address không được định tuyến toàn cục như public address, nhưng có thể đi Internet qua NAT. Public/private không phải thuộc tính bảo mật: firewall policy vẫn cần cấu hình.
+Đây là các ví dụ phổ biến, không phải toàn bộ danh sách. IANA duy trì registry riêng cho IPv4 và IPv6 special-purpose, cùng registry cho multicast; từng mục ghi nó có thể dùng làm source/destination hay được forward, nên nhãn “special” không tự nói đủ về khả năng định tuyến. Dải private có thể được route bên trong một tổ chức, nhưng không có tính duy nhất toàn cầu. Một mạng thường dùng NAT để kết nối các địa chỉ đó ra Internet; NAT không thay thế firewall policy.
 
-Địa chỉ còn mang **phạm vi sử dụng**. IPv4 có limited broadcast; IPv6 không có broadcast và dùng multicast cho các nhóm/hoạt động tương ứng. IPv6 có địa chỉ link-local chỉ dùng trên cùng link, unique-local cho phạm vi nội bộ và global unicast cho định tuyến toàn cầu theo policy. Một host thường có nhiều địa chỉ cùng lúc; không nên coi một địa chỉ là danh tính ổn định của người dùng.
+IPv6 cũng có các dải thường gặp: `::` là địa chỉ unspecified, `::1` là loopback, `fe80::/10` là link-local, `fc00::/7` là unique-local, `2001:db8::/32` dành cho tài liệu và `ff00::/8` là multicast. Trong unique-local, phần `fd00::/8` được dùng cho địa chỉ cấp phát cục bộ. Hãy tra registry IANA để kiểm tra thuộc tính định tuyến hiện tại của từng dải.
 
-IPv6 có 128 bit, dùng prefix notation tương tự. Link-local address chỉ có ý nghĩa trên link, global unicast có thể được định tuyến toàn cục; multicast thay cho nhiều trường hợp broadcast IPv4. Không nên rút gọn IPv6 thành “IPv4 dài hơn”; neighbor discovery, autoconfiguration và address selection cũng khác.
+IPv6 có 128 bit và cũng dùng prefix notation. Link-local address chỉ có ý nghĩa trên link; global unicast có thể được định tuyến theo policy; multicast gửi tới nhóm. IPv6 không có broadcast. Cách viết rút gọn địa chỉ, địa chỉ nhiều scope và tự cấu hình có quy tắc riêng; xem [bài địa chỉ và tự cấu hình IPv6](/vi/notes/network/ipv6-addressing-autoconfiguration/).
 
 ## Subnetting theo bài toán
 
@@ -50,6 +89,7 @@ Sai prefix gây lỗi khó nhìn: host có thể nghĩ peer on-link rồi ARP v�
 - MAC next-hop và IP destination là hai địa chỉ khác vai trò.
 - Private address cần NAT để truy cập Internet phổ biến, nhưng không tự bảo vệ host.
 - IPv6 dùng địa chỉ 128 bit với prefix length và neighbor/autoconfig semantics riêng.
+- Các lớp A–E là lịch sử; mạng hiện đại dùng prefix CIDR tường minh.
 
 ## Tự kiểm tra
 

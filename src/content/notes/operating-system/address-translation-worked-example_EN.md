@@ -3,7 +3,7 @@ title: "Address Translation Example: Page Number, Offset, and TLB"
 category: "Operating System"
 tags: ["memory", "paging", "address translation", "tlb"]
 description: "Calculate page numbers and offsets from binary addresses, then trace translations through a TLB and page table."
-updated: 2026-10-16
+updated: 2026-10-30
 translationKey: "operating-system/address-translation-worked-example"
 ---
 
@@ -36,7 +36,7 @@ A PTE may forbid writes, execution, or user access. A translation can exist and 
 
 Suppose virtual addresses are 32 bits, pages are 4 KiB, and each PTE occupies 8 bytes. Ignoring invalid address regions, a linear page table needs `2^(32−12) = 2^20` entries, or `2^20 × 8 = 8 MiB`. If pages grow to 16 KiB in the same address space, the offset needs 14 bits, leaving `2^18` pages; the table needs `2^18 × 8 = 2 MiB`.
 
-This is the size of a hypothetical linear table with an entry for every virtual page. A multi-level table can allocate only branches in use and may take less space for a sparse address space. Change the page size or PTE size in the calculation to see how each parameter matters; keep virtual-address-space size separate from physical RAM size.
+This is the size of a hypothetical linear table with an entry for every virtual page. A multi-level table can allocate only branches in use and may take less space for a sparse address space. Change the page size or PTE size in the calculation to see how each parameter matters; keep virtual-address-space size separate from physical RAM size. The [page-table size and structure](../page-table-size-and-multilevel/) note explains in more detail how multi-level tables reduce costs for sparse address spaces.
 
 ## Summary
 
@@ -58,3 +58,7 @@ This is the size of a hypothetical linear table with an entry for every virtual 
 ## Further reading
 
 When RAM needs a frame, page replacement chooses a victim according to a policy.
+
+## Sources
+
+*Operating Systems: Three Easy Pieces*, Chapter 18, §§18.1–18.2 and 18.4–18.6 (PDF pp. 195–205), explains pages, VPN/offset, page tables, and access checks. The `0x1234` address and 32-bit table-size calculation here are new examples with explicit assumptions; they are not the book's numeric examples.

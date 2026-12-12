@@ -9,7 +9,7 @@ seriesOrder: 35
 tags: ["game-theory", "nim", "sprague-grundy", "mex"]
 description: "Phân tích trò chơi hai người hoàn hảo, quy tắc chơi bình thường và xor Grundy."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Có ba đống sỏi 3,4,5. Mỗi lượt lấy ít nhất một viên từ đúng một đống; ai tới lượt mà không còn nước thì thua. Thử toàn bộ cây nước đi được, nhưng số trạng thái tăng nhanh. Nim cho một tiêu chuẩn tính bằng xor; Sprague–Grundy giải thích khi nào tiêu chuẩn ấy mở rộng được sang trò chơi khác.
@@ -46,9 +46,20 @@ func NimWinning(piles []uint64) bool {
     for _, pile := range piles { x ^= pile }
     return x != 0
 }
+
+func FindNimMove(piles []uint64) (index int, target uint64, ok bool) {
+    var x uint64
+    for _, pile := range piles { x ^= pile }
+    if x == 0 { return 0, 0, false }
+    for i, pile := range piles {
+        target := pile ^ x
+        if target < pile { return i, target, true }
+    }
+    return 0, 0, false // Không thể xảy ra khi x != 0.
+}
 ```
 
-Hàm Go chỉ trả có nước thắng hay không, không tìm nước cụ thể; công thức chọn bit ở trên bổ sung được bước ấy. Nó chạy O(k) thời gian, O(1) bộ nhớ. Với mọi đống rỗng, xor=0 và người đầu thua đúng quy ước. Nếu luật chỉ cho lấy 1 hoặc 2 viên, nước b=a xor x chưa chắc được phép, nên không thể áp nguyên kích thước đống vào công thức Nim.
+`NimWinning` chỉ phân loại trạng thái; `FindNimMove` trả chỉ số đống và số sỏi còn lại sau nước thắng. Cả hai chạy O(k) thời gian và O(1) bộ nhớ. Với mọi đống rỗng, xor=0 và người đầu thua đúng quy ước. Nếu luật chỉ cho lấy 1 hoặc 2 viên, nước `target=pile xor x` chưa chắc được phép, nên không thể áp nguyên kích thước đống vào công thức Nim.
 
 ## Grundy ghi nhiều thông tin hơn một nhãn thắng/thua
 
@@ -72,11 +83,29 @@ Hai trạng thái trước của n luôn mang hai giá trị còn lại trong 0,
 {"id":"grundy-mex","preset":"normal"}
 ```
 
+Trên đồ thị trạng thái DAG, có thể tính bằng DFS có nhớ. Nếu trạng thái s có d nước hợp lệ thì mex không vượt d: có nhiều nhất d giá trị khác nhau trong tập lựa chọn.
+
+```text
+Grundy(s):
+    nếu memo có s: trả về memo[s]
+    seen[0..d] ← false
+    cho mỗi trạng thái t đi được từ s:
+        v ← Grundy(t)
+        nếu v ≤ d: seen[v] ← true
+    g ← số nhỏ nhất trong [0,d] chưa được đánh dấu
+    memo[s] ← g
+    trả về g
+```
+
+Mỗi trạng thái chỉ tính một lần; nếu duyệt toàn bộ DAG, tổng công việc là O(V+E) với cách đánh dấu tuyến tính theo bậc ra. Bộ nhớ là O(V) cho memo, ngoài đồ thị và ngăn xếp DFS. Nếu đồ thị có chu trình thì cách đệ quy này không còn hợp lệ: cần biết luật có kết thúc hay không và phân tích chu trình theo mô hình trò chơi tương ứng.
+
 ## Khi nào được xor các trò con?
 
 Định lý Sprague–Grundy nói tổng các trò impartial độc lập dưới normal play có Grundy bằng xor Grundy từng phần. “Tổng” ở đây có nghĩa mỗi lượt chọn đúng một trò con và đi một nước trong nó; các trò còn lại không đổi. Không phải chỉ vì màn hình vẽ nhiều đống mà luật đã độc lập.
 
-Ví dụ hai đống chỉ lấy 1 hoặc 2, kích thước 4 và 5, có Grundy 1 và 2, xor 3 nên thắng. Người chơi có thể đổi một phần để xor về 0 theo lý thuyết Grundy, nhưng nước cụ thể phải là một cạnh hợp lệ của trò gốc. Nếu một lượt được lấy đồng thời ở hai đống, hoặc luật cấm lấy một số lượng tùy đống đã chọn trước, mô hình tổng này không còn được phép áp trực tiếp.
+Có thể thấy vì sao xor xuất hiện. Gọi G là xor Grundy của cả trạng thái. Một nước chỉ đổi một phần: giá trị mới của phần ấy không thể bằng giá trị cũ, vì mex loại giá trị hiện tại khỏi các nước đi; do đó nước đi không thể giữ xor bằng G. Ngược lại, với mọi số y<G, xét bit cao nhất mà y khác G. Ở bit đó G có 1, y có 0, nên ít nhất một phần có Grundy x bật bit đó. Đặt `z=x xor G xor y`; các bit cao hơn của z và x bằng nhau, còn bit đang xét của z thành 0, vì thế z<x. Theo định nghĩa mex, phần có Grundy x có một nước sang Grundy z. Tổng sau nước ấy có xor đúng bằng y. Vậy tập Grundy của các nước chứa mọi số nhỏ hơn G nhưng không chứa G; mex của nó là G.
+
+Ví dụ hai đống chỉ lấy 1 hoặc 2, kích thước 4 và 5, có Grundy 1 và 2, xor 3 nên thắng. Đống 5 có Grundy 2; lấy một viên đưa nó về 4, có Grundy 1, nên xor mới là `1 xor 1=0`. Nước cụ thể phải là một cạnh hợp lệ của trò gốc. Nếu một lượt được lấy đồng thời ở hai đống, hoặc luật cấm lấy một số lượng tùy đống đã chọn trước, mô hình tổng này không còn được phép áp trực tiếp.
 
 Với nhiều trạng thái có đường đi trùng nhau, memoization tránh tính lại. Trên đồ thị hữu hạn, tính mex hiệu quả theo số cạnh và phạm vi giá trị cần xét; tính g(s) không nhất thiết O(1) nếu s có rất nhiều nước. Số trạng thái khả thi mới quyết định DP có dùng được hay không.
 
@@ -90,4 +119,4 @@ Với nhiều trạng thái có đường đi trùng nhau, memoization tránh t�
 
 ## Tài liệu
 
-[MIT — Theory of impartial games](https://ocw.mit.edu/courses/es-268-the-mathematics-in-toys-and-games-spring-2010/a56c2f19070acfc62af446e3d7ddc4b4_MITES_268S10_Ses1_slides.pdf) trình bày các điều kiện của Sprague–Grundy. [Minimax và alpha–beta](/vi/notes/data-structures-algorithms/alpha-beta-pruning/) xét cây trò chơi đối kháng theo giá trị đánh giá, một mô hình tổng quát hơn về cách tìm kiếm nước đi.
+[MIT — Theory of impartial games](https://ocw.mit.edu/courses/es-268-the-mathematics-in-toys-and-games-spring-2010/a56c2f19070acfc62af446e3d7ddc4b4_MITES_268S10_Ses1_slides.pdf) giới thiệu N/P-position, phép chứng minh chiến lược Nim, hàm mex và định lý tổng rời rạc. [Minimax và alpha–beta](/vi/notes/data-structures-algorithms/alpha-beta-pruning/) xét cây trò chơi đối kháng theo giá trị đánh giá, một mô hình tổng quát hơn về cách tìm kiếm nước đi.

@@ -253,7 +253,7 @@
             "category": "contribution",
             "pullRequests": [
                 {
-                    "title": "redis-cli: free COMMAND reply on malformed legacy help entry",
+                    "title": "redis-cli: free COMMAND reply on malformed help entry",
                     "url": "https://github.com/redis/redis/pull/15150",
                     "number": "15150"
                 },
