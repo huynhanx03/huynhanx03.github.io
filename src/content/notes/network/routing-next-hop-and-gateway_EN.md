@@ -3,7 +3,16 @@ title: "Routing, Next Hops, and Default Gateways"
 category: "Network"
 tags: ["network", "routing", "gateway", "linux"]
 description: "Read a routing table, apply longest-prefix match, and trace a packet from a host across routers."
-updated: 2026-10-16
+sources:
+  - title: "Requirements for Internet Hosts — Communication Layers (RFC 1122)"
+    url: "https://www.rfc-editor.org/rfc/rfc1122.html"
+  - title: "Requirements for IP Version 4 Routers (RFC 1812)"
+    url: "https://www.rfc-editor.org/rfc/rfc1812.html"
+  - title: "ip-route(8) — Linux manual page"
+    url: "https://man7.org/linux/man-pages/man8/ip-route.8.html"
+  - title: "ip-rule(8) — Linux manual page"
+    url: "https://man7.org/linux/man-pages/man8/ip-rule.8.html"
+updated: 2026-10-30
 translationKey: "network/routing-next-hop-and-gateway"
 ---
 
@@ -24,6 +33,20 @@ A route may include a directly connected interface, a next-hop gateway, a metric
 5. The kernel and driver send a frame; each router repeats route lookup at each hop.
 
 Routers decrement the IPv4 TTL or IPv6 Hop Limit; when it reaches zero, the packet is discarded and ICMP may report an error. TTL is not an absolute age in seconds; it limits the number of forwarding hops.
+
+## Work through one route lookup
+
+Suppose a host has address 192.0.2.10/24 on enp1s0 and this routing table:
+
+| Destination | Next hop or interface |
+| --- | --- |
+| 192.0.2.0/24 | directly connected on enp1s0 |
+| 10.20.0.0/16 | gateway 192.0.2.1 |
+| 0.0.0.0/0 | gateway 192.0.2.254 |
+
+For destination 10.20.4.7, both /16 and /0 match; /16 is more specific and wins. The host resolves the MAC address of next hop 192.0.2.1 on enp1s0 and sends the frame to the router, while the packet’s destination IP remains 10.20.4.7. For destination 198.51.100.9, with no more-specific route, the host uses default gateway 192.0.2.254.
+
+This is a simplified table-reading example. A real host may have multiple routing tables and rules that select a table by source address, firewall mark, interface, or namespace. If a route appears to exist but a packet takes a different path, ask the kernel with ip route get using the source/interface/mark of the actual flow.
 
 ## Inspect routes on Linux
 

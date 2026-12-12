@@ -8,8 +8,13 @@ series: "DSA Foundations"
 seriesOrder: 3
 tags: ["abstract-data-type", "data-structure", "invariant", "go"]
 description: "Separate operation contracts from representation, then choose structures for their workload, costs, and ownership rules."
+sources:
+  - title: "Data Structures — MIT 6.006, Spring 2020, Lecture 2"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/79a07dc1cb47d76dae2ffedc701e3d2b_MIT6_006S20_lec2.pdf"
+  - title: "Queues — OpenDSA CNUCPSC270, Spring 2025, §9.12"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/cnu/cpsc270/spring-2025/CNUCPSC270SP2025/html/Queue.html"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A collection of jobs can be used in two very different ways. Processing jobs in arrival order requires taking the oldest one. Always prioritizing the nearest deadline requires taking the smallest key. Both store many jobs, but their removal contracts lead to different suitable structures.
@@ -86,7 +91,9 @@ Replacing integers with pointers to large objects introduces another concern. Sh
 
 Suppose a queue contains `[A,B,C]`. Shifting B and C left on each dequeue preserves FIFO but costs O(n). Keeping a head index allows reading `items[head]` and incrementing head instead. That logical operation is constant time, but old slots and unused leading space remain; clearing references and deciding when to compact or reallocate are still necessary.
 
-A ring buffer reuses positions cyclically. It keeps head, tail or size, and an invariant that logical elements follow circular order without overwriting unread items. FIFO alone does not select an implementation: it defines results; further analysis establishes cost and conditions.
+A ring buffer reuses positions cyclically. One explicit representation keeps `head` (the first occupied slot), `size` (the element count), and capacity `C`; the next write position is `(head+size) mod C`. Enqueue when `size<C` writes there and increments size. Dequeue when `size>0` reads `head`, advances it to `(head+1) mod C`, and decrements size. For `C=4, head=3, size=2`, items occupy slots 3 and 0; after one dequeue, `head=0, size=1`, and the next enqueue writes slot 1. If only head and tail are stored without a size, state flag, or reserved empty slot, equal indices can mean either empty or full.
+
+With fixed capacity, enqueue must define what happens when full: error, wait, reject, or overwrite are different contracts. A growing buffer can allocate a larger region and copy elements in logical order. FIFO alone does not select an implementation: it defines results; further analysis establishes cost, capacity, and full-buffer policy.
 
 This connects contracts to invariants in a proof. The caller requires FIFO; the representation maintains logical order; each operation preserves it. Switching from a slice to a linked list or ring buffer changes the detailed proof while potentially preserving the caller's promise.
 

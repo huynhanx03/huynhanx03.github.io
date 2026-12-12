@@ -9,7 +9,7 @@ seriesOrder: 9
 tags: ["linear-search", "binary-search", "lower-bound", "invariant", "go"]
 description: "From linear scanning to lower and upper bounds, then answer search with a monotone predicate."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In [1,2,2,4], searching for 2 may return index 1 or 2 if any occurrence suffices. Counting occurrences or inserting before every 2 needs the first position. Binary search is easier to control when its output is a precise **boundary**.
@@ -83,8 +83,46 @@ For nonempty input, the largest job is a lower bound and the total is a feasible
 
 If one check reads n jobs and the integer candidate range contains R values, the total is O(n log R) job operations, with space depending on the predicate. Reporting only O(log R) omits simulation cost.
 
-## Reason at the boundaries
+## Reason by keeping an invariant
 
 **1.** Use upper bound to count 2 in [1,2,2,2,5]. **2.** Find an integer square root of nonnegative x without evaluating mid*mid. **3.** Why cannot a middle comparison discard half of an unsorted array?
 
-**Answers:** Upper bound uses <= and returns 4; lower returns 1, difference 3. For mid>0, mid²≤x is equivalent to mid≤x/mid in nonnegative integer arithmetic. Handle mid=0 to avoid division by zero and avoid overflowing an endpoint x+1 at the maximum value. Search either the last satisfying value or the first value satisfying the opposite condition with consistent boundaries. Without order, a[mid]<target says nothing about all earlier elements; the target may lie on either side. Ordering or monotonicity, rather than halving itself, permits eliminating a region.
+**1.** Upper bound uses `<=` and returns 4; lower bound returns 1, so the count is `4-1=3`.
+
+**2.** Keep the answer inside the closed interval `[lo,hi]`, starting with `[0,x]`: the integer square root cannot be negative or greater than x. At each step, choose the midpoint rounded up. If `mid²≤x`, mid may still be the answer, so keep it by setting `lo=mid`. If `mid²>x`, mid and every larger value are too large, so set `hi=mid-1`.
+
+Do not calculate `mid*mid` directly: multiplication could overflow before the comparison. For `mid>0`, the condition is equivalent to `mid≤x/mid`, using integer division rounded down. While the loop runs, the upper midpoint is always positive, so division by zero cannot occur. For `x=0`, the initial interval already has `lo=hi=0` and the loop does not run.
+
+```go
+func FloorSqrt(x uint64) uint64 {
+	lo, hi := uint64(0), x
+	for lo < hi {
+		diff := hi - lo
+		mid := lo + diff/2 + diff%2 // midpoint rounded up
+		if mid <= x/mid {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
+}
+```
+
+For `x=26`, the interval shrinks as follows:
+
+| `lo` | `hi` | `mid` | Overflow-safe comparison | Update |
+| ---: | ---: | ---: | --- | --- |
+| 0 | 26 | 13 | `13 <= 26/13` → `13 <= 2`, false | `hi=12` |
+| 0 | 12 | 6 | `6 <= 26/6` → `6 <= 4`, false | `hi=5` |
+| 0 | 5 | 3 | `3 <= 26/3` → `3 <= 8`, true | `lo=3` |
+| 3 | 5 | 4 | `4 <= 26/4` → `4 <= 6`, true | `lo=4` |
+| 4 | 5 | 5 | `5 <= 26/5` → `5 <= 5`, true | `lo=5` |
+
+The answer stays inside `[lo,hi]`: when mid's square does not exceed x, the integer root cannot be smaller than mid; when it does exceed x, the root must be below mid. Rounding the midpoint up ensures that either branch shrinks the interval. Once `lo=hi`, the only remaining value is `floor(sqrt(x))`. Each step halves the interval, so there are O(log(x+1)) steps; for `uint64`, at most 64. The function uses O(1) space. The midpoint is `lo + diff/2 + diff%2`: `diff/2 + diff%2` is `ceil(diff/2)` without adding 1 to `diff`, and the midpoint always stays in `[lo,hi]`. This avoids adding `lo+hi` or `diff+1`, either of which could overflow at the largest boundary.
+
+**3.** In an unsorted array, `a[mid]<target` says nothing about whether earlier elements are also smaller. The target could be on either side. Ordering or monotonicity is what makes it safe to discard a whole region.
+
+## References
+
+- The official Go documentation for [`sort.Search`](https://pkg.go.dev/sort#Search) requires a predicate with a false prefix followed by a true suffix; it returns the first true position or `n` if none exists. This is the same boundary model used for lower bound above.

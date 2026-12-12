@@ -62,7 +62,7 @@ Full-text index có tokenizer, stopword và ranking riêng; phù hợp search te
 
 Full-text tìm theo token, không phải `LIKE '%word%'` có index. Tokenizer, độ dài token, stopword, ngôn ngữ và ranking quyết định kết quả. InnoDB hiện hỗ trợ full-text, dù sách mô tả giai đoạn MyISAM là lựa chọn chính. Hãy thử dữ liệu và ngôn ngữ thật; so sánh search service nếu cần typo tolerance, autocomplete hoặc ranking phức tạp. Không chọn MyISAM chỉ vì full-text: tính cả locking và crash recovery.
 
-MySQL có natural-language mode để tìm cụm từ tự nhiên và Boolean mode để viết điều kiện như `+mysql -legacy`: từ có `+` phải xuất hiện, từ có `-` phải vắng mặt. Boolean mode không tự sắp theo độ liên quan; natural-language mode có ranking riêng. Cả hai bị ảnh hưởng bởi stopword và cấu hình token. `MATCH(title, body)` cần một FULLTEXT index phù hợp với chính tập cột đó; index chỉ chứa `body` không tự phục vụ mọi biểu thức MATCH.
+MySQL có natural-language mode để tìm cụm từ tự nhiên và Boolean mode để viết điều kiện như `+mysql -cache`: từ có `+` phải xuất hiện, từ có `-` phải vắng mặt. Boolean mode không tự sắp theo độ liên quan; natural-language mode có ranking riêng. Cả hai bị ảnh hưởng bởi stopword và cấu hình token. `MATCH(title, body)` cần một FULLTEXT index phù hợp với chính tập cột đó; index chỉ chứa `body` không tự phục vụ mọi biểu thức MATCH.
 
 Full-text index lưu cấu trúc phục vụ token, không thay thế nội dung row và không phải covering index. Tìm theo phrase hoặc lọc thêm một điều kiện rất chọn lọc như `author_id` có thể vẫn phải đọc nhiều row ứng viên rồi kiểm tra tiếp. Sort theo cột khác relevance thường cần filesort. Việc sửa một document dài cũng cập nhật nhiều token trong index, nên đo cả tốc độ search lẫn write. Nếu thay đổi `innodb_ft_min_token_size`, stopword hoặc parser, cần làm theo hướng dẫn rebuild index của release. Sách có các workaround như ghép token filter vào nội dung được index; hãy xem chúng là kỹ thuật đặc thù cần benchmark, không phải mẫu schema mặc định.
 
@@ -70,13 +70,9 @@ XA dùng two-phase commit: coordinator yêu cầu participant `PREPARE`, ghi nh�
 
 Tách XA do ứng dụng điều phối qua nhiều resource khỏi two-phase commit nội bộ của server. MySQL cần phối hợp commit InnoDB với binary log để crash recovery và replication không nhìn thấy transaction đã rollback. Trong MySQL 8.4, InnoDB luôn bật hỗ trợ two-phase commit này; `sync_binlog=1` giúp đồng bộ binary log xuống đĩa trước commit theo durability policy. Không tắt cơ chế phối hợp nội bộ chỉ vì ứng dụng không gọi lệnh `XA`.
 
-## Query cache và phiên bản
+## Cache nào giúp query hiện nay?
 
-*High Performance MySQL* ch. 7 mô tả query cache lịch sử. Query cache đã bị remove từ MySQL 8.0; `SQL_CACHE` đã bỏ và `SQL_NO_CACHE` bị deprecated/no effect trong 8.4. Không xây hệ thống hiện tại quanh directive đó. Kiểm tra release note/manual cho mọi feature legacy.
-
-Query cache cũ lưu kết quả cho câu query khớp chính xác và invalidates entry khi bảng liên quan thay đổi. Một lần ghi có thể làm mất nhiều kết quả đã cache. Cache dùng chung còn gây contention khi concurrency cao; phân mảnh bộ nhớ, pruning và invalidation có thể làm server khựng. Hit ratio cao không chứng minh cache có lợi: so latency, throughput và contention dưới tải đọc-ghi gần production. Bài học còn giá trị là cache ở đúng tầng và đo chi phí invalidation. Với cache application, thiết kế TTL, stale data và stampede; với cache ngoài, xác định key, giới hạn dung lượng và cách refresh.
-
-Trong các phiên bản còn query cache, sách đo hit/miss, entry bị prune, free block và fragmentation thay vì chỉ nhìn tổng dung lượng. Những counter `Qcache_*` đó đã bị gỡ cùng feature, nên không áp dashboard cũ lên server hiện tại. Câu hỏi phù hợp ngày nay là cache nào đang giảm database work, chi phí invalidation ra sao, và dữ liệu cũ tối đa bao lâu được chấp nhận.
+MySQL 8.4 không cung cấp cache kết quả query dùng chung. InnoDB buffer pool giữ data/index page đang nóng; nó tránh đọc page từ storage nhưng query vẫn phải chạy theo plan và kiểm tra điều kiện. Nếu cần tái sử dụng kết quả ở application, xác định cache key từ mọi input ảnh hưởng kết quả, TTL, invalidation khi dữ liệu đổi, stale window được phép và cách chống cache stampede. Hit ratio riêng lẻ không đủ: đo latency, throughput, database work và chi phí đồng bộ cache dưới workload đọc/ghi gần production. Xem trạng thái cú pháp `SELECT` trong [MySQL 8.4 manual](https://dev.mysql.com/doc/refman/8.4/en/select.html).
 
 ## Đọc sâu các cơ chế trong chương 7
 

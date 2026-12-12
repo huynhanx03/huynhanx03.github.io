@@ -8,8 +8,11 @@ series: "DSA nâng cao"
 seriesOrder: 26
 tags: ["dsu", "rollback", "offline-connectivity"]
 description: "Lưu lịch sử các phép gộp để xử lý nhiều nhánh truy vấn kết nối offline."
+sources:
+  - title: "Variants of Segment Tree — Hong Kong Olympiad in Informatics Training 2025"
+    url: "https://assets.hkoi.org/training2025/segment-tree-variants.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 DSU thường rất hợp với việc thêm cạnh: mỗi cạnh có thể gộp hai thành phần. Nhưng khi xóa cạnh, một thành phần có thể phải tách thành nhiều phần mà DSU không lưu đủ cấu trúc để biết cách tách. DSU rollback giải một yêu cầu hẹp hơn: quay lại đúng trạng thái trước một loạt phép gộp, theo thứ tự ngược.
@@ -72,6 +75,21 @@ Bất biến là mọi thay đổi sau snapshot nằm ở đỉnh stack, và b�
 Có `q` mốc thao tác. Cạnh sống từ lúc thêm `l` đến trước lúc xóa `r` có khoảng `[l,r)`. Dựng cây phân chia trục thời gian; gắn cạnh vào một tập nút có các đoạn rời nhau phủ đúng khoảng sống. Mỗi khoảng chỉ cần `O(log q)` nút, như cách phân rã truy vấn đoạn của segment tree.
 
 DFS cây thời gian: chụp snapshot, Union mọi cạnh gắn ở nút, xử lý con, rồi rollback. Tại lá thời điểm `t`, những cạnh trên đường từ gốc xuống lá chính xác là các cạnh sống ở `t`. Một cạnh không sống ở đó không có đoạn phủ lá ấy; một cạnh sống có đúng một nút trong phủ rời nhau nằm trên đường ấy. Do đó DSU tại lá trả đúng trạng thái kết nối.
+
+Quy ước lá `t` là trạng thái sau khi xử lý thao tác tại `t`. Vì vậy, cạnh được thêm ở `l` và xóa ở `r` có khoảng sống `[l,r)`: nó đã có mặt ở lá `l`, nhưng vắng mặt ở lá `r`. Với tám thao tác sau, câu trả lời tại các lá truy vấn lần lượt là `YES, YES, NO, YES`:
+
+| `t` | Thao tác | Các cạnh đang sống sau thao tác |
+| ---: | --- | --- |
+| 0 | Thêm `(0,1)` | `(0,1)` |
+| 1 | Hỏi `0` có nối `1` không? → `YES` | `(0,1)` |
+| 2 | Thêm `(1,2)` | `(0,1)`, `(1,2)` |
+| 3 | Hỏi `0` có nối `2` không? → `YES` | `(0,1)`, `(1,2)` |
+| 4 | Xóa `(0,1)` | `(1,2)` |
+| 5 | Hỏi `0` có nối `2` không? → `NO` | `(1,2)` |
+| 6 | Thêm `(0,2)` | `(1,2)`, `(0,2)` |
+| 7 | Hỏi `0` có nối `2` không? → `YES` | `(1,2)`, `(0,2)` |
+
+Ba khoảng thời gian là `(0,1):[0,4)`, `(1,2):[2,8)` và `(0,2):[6,8)`. Ở nhánh ứng với `t=5`, DSU nhận `(1,2)` nhưng không nhận `(0,1)`, nên không thể nối 0 với 2. Khi DFS sang nhánh khác, rollback gỡ đúng những cạnh của nhánh vừa rời.
 
 ```note-visualization
 {"id":"offline-connectivity","preset":"normal"}

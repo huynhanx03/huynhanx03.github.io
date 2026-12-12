@@ -3,7 +3,7 @@ title: "Concurrency: multiple flows of progress"
 category: "Operating System"
 tags: ["concurrency", "thread", "race condition"]
 description: "Distinguish concurrency from parallelism and see how interleaving exposes bugs in shared state."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/concurrency-fundamentals"
 ---
 
@@ -13,7 +13,9 @@ A program can handle several tasks by interleaving their progress, even when the
 
 **Concurrency** organizes multiple tasks whose progress overlaps in time. **Parallelism** executes multiple tasks at the same time on separate computing resources. A concurrent program can run on one core; parallel execution requires hardware capable of simultaneous work.
 
-Concurrency is useful for separating independent work, keeping an interface responsive while waiting for I/O, or serving multiple requests. It also adds overhead: context switches, synchronization, communication, and cache contention.
+There are two common reasons to use multiple threads. For a large array computation, independent ranges can be split across threads and run on multiple cores; this helps only when enough work is parallel and memory bandwidth or the cost of splitting and combining work is not the bottleneck. For tasks waiting on a network, disk, or page fault, a blocked thread can let the scheduler run another thread. This overlaps waiting with other work; it does not make the I/O device respond faster.
+
+Processes can also run parallel work or overlap I/O. Threads are convenient when workers need to share data in one address space, but shared memory creates a synchronization responsibility. When tasks need isolation and exchange little data, processes may be clearer. Either way, context switches, synchronization, communication, and cache contention have costs.
 
 ## Interleaving changes results
 
@@ -27,6 +29,25 @@ Thread B: write 1
 ```
 
 The result is 1 rather than 2. This is a **race condition**: the result depends on the order of concurrent operations. A **data race** occurs when multiple threads concurrently access the same memory location, at least one access is a write, and the accesses are not synchronized according to the language's memory model. The terms are related but not identical.
+
+The trace demonstrates one schedule that loses an update; it does not fully predict the behavior of a C program with a data race. Under C11, conflicting non-atomic actions in different threads without a happens-before relation form a data race and result in undefined behavior. `volatile` also does not make `count++` atomic; OSTEP uses `volatile int` in its teaching example, but that is not a correct synchronization pattern under the C standard. Use a mutex or an atomic operation appropriate to the program.
+
+### Trace the lost update in Figure 26.7
+
+The book shows the bug at the machine-instruction level. Assume `counter=50`; each thread loads the value into the `eax` register, increments it there, and writes it back:
+
+```text
+T1: mov counter, %eax     // eax=50; memory=50
+T1: add $1, %eax          // eax=51; memory=50
+                           // interrupt: kernel saves T1's registers
+T2: mov counter, %eax     // eax=50; memory=50
+T2: add $1, %eax          // eax=51; memory=50
+T2: mov %eax, counter     // eax=51; memory=51
+                           // interrupt: kernel restores T1's eax=51
+T1: mov %eax, counter     // eax=51; memory=51
+```
+
+Two increments should leave `counter` at 52, but the result is 51. T1's addition has not updated memory; it only changed T1's register. When T1 is interrupted, the kernel saves its register so the thread can resume later. T2 reads the same old value, 50, and writes 51. T1 then resumes with its saved 51 and overwrites memory with 51 again. The instruction and address in the figure are an x86 example from the book; the invariant to protect—each increment must use the latest value—does not depend on the ISA.
 
 ## Critical sections and atomicity
 
@@ -90,3 +111,10 @@ This is not a ban on concurrency. Use it when responsiveness, overlapping I/O, o
 ## Read next
 
 To create and coordinate threads, first see the [Thread API](/en/notes/operating-system/thread-lifecycle-api/), then learn to protect critical sections with [locks](/en/notes/operating-system/locks-and-mutexes/).
+
+## Sources
+
+- *Operating Systems: Three Easy Pieces*, Chapter 2, “Concurrency” (chapter pp. 6–8; supplied PDF pp. 29–31), presents `counter++` as load/add/store steps and shows one lost-update schedule.
+- *Operating Systems: Three Easy Pieces*, Chapter 26, §§26.2–26.6 (supplied PDF pp. 288–295), traces a shared counter, races, critical sections, atomicity, waiting/wakeup, and why the kernel also needs synchronization.
+- [OSTEP 1.10, Chapter 26: Concurrency—An Introduction](https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf), “Why Use Threads,” adds parallelism and I/O overlap as two motivations.
+- [WG14 N1570, C11 committee draft, §5.1.2.4](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf): data races and undefined behavior for conflicting non-atomic actions without a happens-before relation.

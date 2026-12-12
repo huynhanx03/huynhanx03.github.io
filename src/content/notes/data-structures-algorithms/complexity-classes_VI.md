@@ -9,7 +9,7 @@ seriesOrder: 22
 tags: ["complexity-theory", "p", "np", "np-complete", "reduction"]
 description: "Phân biệt tìm nghiệm với kiểm tra chứng chỉ và hướng đúng của phép giảm."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một người đưa cho bạn thứ tự đi qua các thành phố và nói rằng đó là một chu trình hợp lệ. Bạn có thể kiểm tra các cạnh theo thứ tự ấy mà không phải tự tìm ra lộ trình. Sự khác nhau giữa **tìm** một lời giải và **kiểm tra** một lời giải được đề xuất là điểm xuất phát của P và NP.
@@ -22,7 +22,7 @@ Bài tối ưu hỏi “chu trình ngắn nhất dài bao nhiêu?”. Bài quy�
 
 P gồm các bài có thuật toán xác định chạy trong thời gian đa thức theo độ dài **biểu diễn đầu vào**. NP gồm các bài mà với instance trả lời có, tồn tại một chứng chỉ dài đa thức cho phép verifier xác nhận trong thời gian đa thức. Với instance trả lời không, không có chứng chỉ nào làm verifier chấp nhận sai. NP không có nghĩa “non-polynomial”; cũng không đòi verifier phải có cách tìm chứng chỉ nhanh.
 
-Mọi bài trong P thuộc NP: verifier có thể tự giải instance và bỏ qua chứng chỉ. Vì thế `P⊆NP`. Câu hỏi `P=NP?` vẫn được [Clay Mathematics Institute liệt kê là chưa giải](https://www.claymath.org/millennium/p-vs-np/) tại thời điểm đối chiếu 2026-10-15. Chưa có cơ sở từ định nghĩa NP để khẳng định mọi bài NP nằm ngoài P.
+Mọi bài trong P thuộc NP: verifier có thể tự giải instance và bỏ qua chứng chỉ. Vì thế `P⊆NP`. Câu hỏi `P=NP?` vẫn được [Clay Mathematics Institute liệt kê là chưa giải](https://www.claymath.org/millennium/p-vs-np/) khi đối chiếu ngày 2026-10-28. Chưa có cơ sở từ định nghĩa NP để khẳng định mọi bài NP nằm ngoài P.
 
 ## Chứng chỉ cho Hamilton cycle
 
@@ -54,7 +54,7 @@ H là NP-hard nếu mọi bài trong NP giảm được về H trong thời gian
 
 ## Một phép giảm có thể kiểm tra từng chiều
 
-Từ Hamilton cycle trên đồ thị vô hướng n đỉnh, tạo đồ thị đầy đủ cùng đỉnh: cạnh gốc có trọng số 1, cạnh chưa có trọng số 2. Hỏi TSP quyết định có tour đi mỗi đỉnh một lần, quay về đầu và tổng không quá n không. Việc tạo nhiều nhất O(n²) cạnh là đa thức.
+Từ Hamilton cycle trên đồ thị vô hướng n đỉnh với `n≥3`, tạo đồ thị đầy đủ cùng đỉnh: cạnh gốc có trọng số 1, cạnh chưa có trọng số 2. Hỏi TSP quyết định có tour đi mỗi đỉnh một lần, quay về đầu và tổng không quá n không. Việc tạo nhiều nhất O(n²) cạnh là đa thức.
 
 Nếu đồ thị gốc có Hamilton cycle, tour ấy dùng n cạnh trọng số 1 nên tổng n. Ngược lại, một tour trên n đỉnh có n cạnh, mỗi cạnh ít nhất 1. Tổng không quá n buộc tất cả đều là 1, tức đều là cạnh của đồ thị gốc. Tour ấy chính là Hamilton cycle ban đầu. Ngưỡng n và điều kiện quay về đầu là phần thiết yếu của chứng minh; thiếu chúng có thể làm hai bài không còn tương đương.
 
@@ -71,3 +71,9 @@ Cần phân biệt “chưa tìm được lời giải tốt trong thời hạn�
 **1.** Chứng chỉ cho clique ít nhất k đỉnh là gì? **2.** Vì sao bảng nW có thể rất lớn dù W viết ngắn? **3.** Để chứng minh B khó, mũi tên xuất phát ở đâu?
 
 **Giải thích:** Đưa danh sách k đỉnh phân biệt và kiểm tra mọi cặp đều có cạnh; số cặp O(k²), nên verifier đa thức. W nhị phân b bit có thể gần `2^b`, nên bảng theo mọi giá trị đến W có kích thước mũ theo b. Reduction cần xuất phát từ một bài đã biết khó A và đi đến B: lời giải nhanh cho B sẽ kéo theo lời giải nhanh cho A. Nếu B thuộc NP nữa, mới đủ hai điều kiện NP-complete.
+
+## Nguồn đọc thêm
+
+- [MIT 6.006, Lecture 19: Complexity](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec19/): decision problems, P, NP, chứng chỉ, reduction, NP-hard và NP-complete.
+- [MIT 6.006, Recitation 19: Complexity](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r19/): knapsack pseudo-polynomial, độ dài mã hóa nhị phân, verifier và reduction.
+- [Clay Mathematics Institute — P vs NP](https://www.claymath.org/millennium/p-vs-np/): mô tả bài toán và trạng thái chưa giải.

@@ -3,7 +3,7 @@ title: "Bộ nhớ ảo trong VM: nested paging, ballooning và overcommit"
 category: "Operating System"
 tags: ["virtualization", "memory", "paging", "hypervisor"]
 description: "Theo địa chỉ guest qua hypervisor tới RAM host và hiểu các kỹ thuật chia sẻ bộ nhớ giữa máy ảo."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/vm-memory-virtualization"
 ---
 
@@ -14,6 +14,10 @@ Guest OS nghĩ nó quản lý RAM vật lý riêng, nhưng hypervisor phải map
 Trong mô hình cũ, hypervisor có thể duy trì shadow page table kết hợp ánh xạ guest và host để CPU dùng. Cập nhật page table guest cần được theo dõi và phản chiếu, tạo overhead.
 
 Phần cứng hiện đại thường hỗ trợ nested paging (tên như EPT/NPT tùy hãng), cho phép MMU phối hợp hai tầng ánh xạ. Cơ chế giảm một số trap nhưng tăng số bước tra bảng khi TLB miss; CPU cache kết quả dịch để giảm chi phí. Tên, giới hạn và hiệu năng phụ thuộc kiến trúc.
+
+Có thể ước lượng đường đi lạnh để hiểu vì sao TLB quan trọng. Giả sử guest dùng page table bốn cấp và EPT cũng có bốn cấp. Một lần dịch guest virtual address phải đọc bốn entry của page table guest; mỗi entry nằm ở guest physical address nên bản thân nó cần một lần EPT walk (đọc bốn entry EPT rồi mới đọc entry guest). Cuối cùng, data address cũng cần EPT walk. Mô hình đơn giản cho ra `4 × (4 + 1) + (4 + 1) = 25` lần truy cập bộ nhớ, so với `4 + 1 = 5` cho page walk bốn cấp không ảo hóa. Đây là cận minh họa khi không có bản dịch/entry nào được cache; TLB, paging-structure cache, huge page và chi tiết CPU làm số truy cập thực tế khác đi. Không nên đổi phép đếm này thành dự đoán latency cố định.
+
+`Nested paging` không đồng nghĩa `nested virtualization`. Nested paging là dịch địa chỉ qua guest và host page table. Nested virtualization là khi hypervisor L1 chạy bên trong VM của hypervisor L0 rồi tự chạy guest L2. L0 phải cho L1 dùng giao diện ảo hóa phù hợp và kiểm soát các VM operation của L1; hỗ trợ và chi phí tùy CPU, hypervisor, cấu hình và đường xử lý interrupt/I/O.
 
 ## Overcommit và ballooning
 

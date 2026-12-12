@@ -9,7 +9,7 @@ seriesOrder: 28
 tags: ["string", "rolling-hash", "rabin-karp", "collision"]
 description: "Hash đa thức, tổng tiền tố, truy vấn đoạn O(1) và cách xử lý va chạm."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Khi so hàng triệu cặp đoạn chuỗi, đọc lại từng ký tự có thể đắt hơn phần còn lại của thuật toán. Rolling hash thay mỗi đoạn bằng một số để lọc nhanh: hash khác thì chắc chắn khác; hash giống thì **có thể** giống. Hai chiều suy luận không đối xứng.
@@ -48,6 +48,12 @@ Hàm Go cần bảng prefix/power đã khởi tạo tới độ dài chuỗi, mo
 
 Xây hai bảng O(n) thời gian/bộ nhớ, lấy một hash đoạn O(1) phép toán máy theo giả định ấy. Index ở đây là byte offset; nếu chọn rune, phải xây và truy vấn nhất quán trên dãy rune. Không trộn độ dài byte của mẫu với khoảng rune của văn bản.
 
+Cũng có thể quét các cửa sổ liền nhau chỉ bằng một hash đang giữ. Nếu cửa sổ dài m có hash h, bỏ ký tự trái `v_left` ở hệ số `B^(m−1)`, rồi thêm `v_new` bên phải:
+
+`h_next = (((h − v_left·B^(m−1)) mod M)·B + v_new) mod M`.
+
+Với `abc`, B=10, M=101, hash là 22. Trượt sang `bcd`: bỏ đóng góp `1·100`, còn `23` (hash của `bc`); nhân 10 rồi cộng 4 được `234 mod 101 = 32`. Cách này dùng O(1) bộ nhớ phụ để quét các cửa sổ; prefix hash tiện hơn khi còn cần truy vấn nhiều đoạn tùy ý.
+
 ## Dùng hash làm bộ lọc tìm mẫu
 
 Với mẫu dài m, tính hash mẫu và hash từng cửa sổ văn bản dài m. Có n−m+1 cửa sổ nếu m≤n. Tiền xử lý và so dấu vân tay tốn O(n+m) phép toán theo mô hình số học hằng số; bản quét chỉ dùng prefix hash không cần một giả định kỳ vọng cho chính thời gian quét này.
@@ -58,7 +64,11 @@ Nhưng nếu nhận mọi cửa sổ cùng hash như một khớp, kết quả c
 {"id":"hash-window","preset":"normal"}
 ```
 
-Dùng hai hash với tham số được chọn thích hợp làm trùng đồng thời ít xảy ra hơn, nhưng không biến nó thành bằng chứng bằng nhau. Không được nhân hai xác suất va chạm rồi coi chúng độc lập chỉ vì đã dùng hai modulus; cần nói rõ nguồn ngẫu nhiên và cách chọn tham số. Đầu vào đối kháng biết tham số cố định có thể khai thác cấu trúc ấy. Randomize cơ số ở runtime hỗ trợ mô hình chống input cố định phù hợp, còn KMP/Z cung cấp tìm mẫu chính xác không có rủi ro hash.
+Dùng hai hash với tham số được chọn thích hợp làm trùng đồng thời ít xảy ra hơn, nhưng không biến nó thành bằng chứng bằng nhau. Không được nhân hai xác suất va chạm rồi coi chúng độc lập chỉ vì đã dùng hai modulus; cần nói rõ nguồn ngẫu nhiên và cách chọn tham số.
+
+Ta có thể phát biểu một cận cụ thể khi mô hình ngẫu nhiên được nêu rõ: ánh xạ byte thành hệ số trong [1,256], chọn prime M>256, rồi chọn B đều từ các phần tử của trường modulo M **sau khi dữ liệu đã cố định**. Hai đoạn khác nhau cùng độ dài m tạo hiệu đa thức khác 0, bậc nhiều nhất m−1; đa thức đó có tối đa m−1 nghiệm trong trường. Vì vậy một cặp đoạn cố định va chạm với xác suất không quá `(m−1)/M`. Nếu so q cửa sổ cố định, union bound cho xác suất có ít nhất một va chạm không quá `q(m−1)/M` (và tối đa là 1). Cận này phụ thuộc các giả định ấy; input chọn sau khi biết B không còn là input cố định trong mô hình đó.
+
+Đầu vào đối kháng biết tham số cố định có thể khai thác cấu trúc hash. Randomize cơ số hỗ trợ mô hình input cố định phù hợp, còn so lại ký tự loại false positive; KMP/Z cung cấp tìm mẫu chính xác mà không phụ thuộc fingerprint.
 
 ## Tìm đoạn lặp và độ dài chung
 

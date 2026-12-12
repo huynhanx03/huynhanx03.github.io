@@ -1,6 +1,9 @@
 export function stripLeadingHeading() {
-  return (tree) => {
-    const index = tree.children.findIndex((node) => node.type === 'heading' && node.depth === 1);
-    if (index >= 0) tree.children.splice(index, 1);
+  return {
+    name: 'strip-leading-heading',
+    before(root, context) {
+      const heading = root.children.find((node) => node.type === 'heading' && node.depth === 1);
+      if (heading) context.removeNode(heading);
+    },
   };
 }

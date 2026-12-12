@@ -3,13 +3,13 @@ title: "Map: tra cứu key, đồng bộ và các thế hệ runtime"
 category: "Go"
 tags: ["golang", "maps", "fundamentals"]
 description: "Map lưu quan hệ key → value. Hãy học hành vi được Go bảo đảm trước, rồi đọc bucket/Swiss Table như chi tiết implementation theo phiên bản; hai lớp kiến thức này không thay thế nhau."
-updated: 2026-10-15
+updated: 2026-11-08
 translationKey: "go/maps"
 ---
 
 Điểm 0 có thể mang hai nghĩa: người chơi chưa ghi điểm, hoặc tên người chơi chưa có trong danh sách. Map giúp tra điểm theo tên, nhưng một lần đọc thông thường chưa phân biệt được hai tình huống ấy. Ta sẽ bắt đầu từ đó, rồi xem cần thay đổi cách dùng thế nào khi nhiều goroutine cùng sửa bảng điểm.
 
-Bài này giả định bạn đã biết hàm, struct và cách dùng slice cơ bản. Các đoạn code độc lập: đặt câu lệnh trong `main`, khai báo hàm/type bên ngoài, thêm `fmt`, `math` hoặc `sync` khi cần. Kết quả chú thích được suy ra từ quy tắc ngôn ngữ; sơ đồ runtime mô tả từng cách triển khai, không phải hợp đồng chung của Go.
+Bài này giả định bạn đã biết hàm, struct và cách dùng slice cơ bản. Các đoạn code độc lập: đặt câu lệnh trong `main`, khai báo hàm/type bên ngoài, thêm `fmt`, `math`, `maps`, `slices` hoặc `sync` khi cần. Kết quả chú thích được suy ra từ quy tắc ngôn ngữ; sơ đồ runtime mô tả từng cách triển khai, không phải hợp đồng chung của Go.
 
 ## Lưu giá trị rồi hỏi key có tồn tại không
 
@@ -27,6 +27,28 @@ fmt.Println(len(scores)) // 0
 `map[string]int` liên kết key kiểu string với value kiểu int. Phép gán tạo entry cho An dù giá trị bằng 0. Tra Binh cũng nhận zero value của `int`, nhưng `ok` bằng false vì chưa có entry. Khi “không có” khác với “có giá trị 0”, hãy dùng dạng nhận hai kết quả.
 
 Số 100 truyền cho `make` là gợi ý kích thước. Nó không tạo 100 entry, cũng không cấp một capacity công khai; `cap(scores)` không hợp lệ. Literal như `map[string]int{"An": 10}` tạo entry ngay. `len` đếm entry; xóa key không tồn tại vẫn hợp lệ.
+
+Nếu biết gần đúng số key sẽ đưa vào, ta có thể truyền một size hint để giảm công việc tăng trưởng trong lúc thêm entry:
+
+```go
+words := []string{"Go", "map", "Go"}
+counts := make(map[string]int, len(words))
+for _, word := range words {
+    counts[word]++
+}
+fmt.Println(counts["Go"], len(counts)) // 2 2
+```
+
+Ở đây `len(words)` là giới hạn trên cho số key khác nhau, không phải số entry chắc chắn. Nếu đầu vào dài nhưng lặp đi lặp lại ít key, hint lớn có thể giữ nhiều chỗ hơn cần thiết. Chọn size hint theo quy mô dự kiến, không lấy benchmark của một máy làm quy tắc chung.
+
+Sách minh họa lợi ích này bằng benchmark chèn một triệu entry:
+
+~~~text
+BenchmarkMapWithoutSize-4    6    227413490 ns/op
+BenchmarkMapWithSize-4      13     91174193 ns/op
+~~~
+
+Trong lần chạy của tác giả, có size hint giảm thời gian mỗi lượt khoảng 60%. Đây không phải cam kết cho máy, workload hay Go hiện tại. Đặc biệt, từ Go 1.24 runtime đã thay cách triển khai map built-in. Hãy xem đây là lý do để cân nhắc size hint khi biết trước quy mô, rồi đo workload thật nếu hiệu năng quan trọng.
 
 Zero value của map cho thấy một khác biệt nữa:
 
@@ -96,9 +118,50 @@ fmt.Println(present) // true
 
 `struct{}` cho biết ta chỉ quan tâm phần tử có mặt hay không. Value này có size 0 nhưng map vẫn tốn key, metadata và có thể có padding. Không thể từ đó suy ra luôn tiết kiệm đúng một byte mỗi entry so với `bool`.
 
+## Tra cứu key string từ `[]byte` có một tối ưu riêng
+
+Map string-keyed thường nhận dữ liệu từ decoder hoặc socket dưới dạng `[]byte`. Go không cho dùng trực tiếp slice làm key, nên biểu thức phải chuyển nó thành string:
+
+```go
+value := counts[string(keyBytes)]
+```
+
+Với đúng dạng tra cứu trực tiếp này, tài liệu tối ưu compiler của Go liệt kê một trường hợp compiler có thể tránh bản sao tạm từ byte slice sang string. Đây là optimization của compiler, không phải cam kết trong đặc tả ngôn ngữ. Biến thể gần giống—chẳng hạn chuyển đổi trước vào biến `key` rồi dùng `counts[key]`—có thể tạo mã máy khác; đừng suy ra số allocation chỉ từ hình thức nhìn gần giống nhau.
+
+Phạm vi tối ưu cũng quan trọng. Một lần tra cứu không giữ string đó làm giá trị độc lập sau câu lệnh. Nếu cần lưu key vào nơi khác, trả nó về cho caller hoặc giữ nó sau khi `keyBytes` được tái sử dụng, chương trình vẫn phải bảo đảm dữ liệu string có ownership phù hợp. Hãy viết cách rõ nghĩa trước; chỉ dựa vào tối ưu này khi profile của đúng phiên bản compiler cho thấy conversion đáng quan tâm. Bài [Garbage collection](/vi/notes/go/garbage_collection/) nối trường hợp này với allocation và ownership.
+
+## So sánh nội dung map theo hợp đồng cần dùng
+
+Bản thân map chỉ so sánh được với `nil`; biểu thức `left == right` không hợp lệ. Khi key và value đều comparable, `maps.Equal` so sánh các cặp key/value và dùng `==` cho value. Với value là slice, ta cần chọn cách so sánh phần tử:
+
+```go
+left := map[string][]int{"scores": []int{10, 20}}
+right := map[string][]int{"scores": []int{10, 20}}
+same := maps.EqualFunc(left, right, func(a, b []int) bool {
+    return slices.Equal(a, b)
+})
+fmt.Println(same) // true
+```
+
+Hàm so sánh này kiểm tra hai danh sách điểm có cùng phần tử theo cùng thứ tự không. Với value là pointer, phép `==` chỉ so địa chỉ; nếu ý nghĩa nghiệp vụ cần so nội dung object thì hàm so sánh phải định nghĩa quy tắc ấy. `maps.Equal` coi nil map và map rỗng là hai tập entry giống nhau; nếu API cần giữ khác biệt “chưa có map” và “đã có map rỗng”, kiểm tra nil riêng. Package `maps` cũng không xử lý riêng key không bằng chính nó như NaN, nên map chứa key kiểu này có thể không bằng chính nó khi so bằng `maps.Equal`. Xem thêm [bài so sánh giá trị và thiết kế kiểu](/vi/notes/go/structs/).
+
 ## Duyệt map không tạo ra danh sách đã sắp xếp
 
 Thứ tự range không được xác định và có thể đổi ngay ở lần duyệt tiếp theo. Muốn xuất báo cáo ổn định, thu keys vào slice, sort rồi tra value theo thứ tự đó.
+
+```go
+scores := map[string]int{"Binh": 5, "An": 7}
+names := make([]string, 0, len(scores))
+for name := range scores {
+    names = append(names, name)
+}
+slices.Sort(names)
+for _, name := range names {
+    fmt.Println(name, scores[name])
+}
+// An 7
+// Binh 5
+```
 
 Trong một lần duyệt đã được đồng bộ phù hợp, entry bị xóa trước khi tới lượt sẽ không được sinh ra; entry mới thêm có thể được thấy hoặc bỏ qua. Quy tắc cho phép sửa khi duyệt không cho phép goroutine khác ghi mà thiếu đồng bộ. Thứ tự duyệt và truy cập đồng thời là hai vấn đề riêng.
 
@@ -194,7 +257,9 @@ bmap: tophash[8] | keys[8] | values[8] | overflow reference
 
 `B` điều khiển số bucket theo lũy thừa hai, không phải capacity công khai chính xác. Seed hash riêng của map làm phân bố khác nhau. Bit thấp chọn bucket; `tophash` lọc ứng viên trước equality đầy đủ. Tám slot chính không giới hạn lookup ở tám phép so sánh vì va chạm có thể tạo overflow chain. Tách keys và values có thể giảm padding so với xen kẽ từng cặp, tùy layout kiểu key/value.
 
-Implementation lịch sử thường grow quanh mức trung bình 6,5 entry/bucket, khoảng 81% slot chính. Nó giữ đồng thời array bucket cũ và mới rồi di tản bucket dần khi sửa map. Công việc chuyển dữ liệu vì thế được phân bố thay vì chép toàn map một lần. Nhiều overflow còn có thể gây same-size grow để sắp xếp lại mà không nhân đôi số bucket. Đây là công việc tăng trưởng của map, không phải một GC stop-the-world phase.
+Implementation lịch sử thường grow quanh mức trung bình 6,5 entry/bucket, khoảng 81% slot chính. Mỗi bucket có tám slot; khi có quá nhiều bucket tràn, runtime cũng có thể grow để xử lý overflow. Nó giữ đồng thời array bucket cũ và mới rồi di tản bucket dần khi sửa map. Công việc chuyển dữ liệu vì thế được phân bố thay vì chép toàn map một lần. Nhiều overflow còn có thể gây same-size grow để sắp xếp lại mà không nhân đôi số bucket. Đây là công việc tăng trưởng của map, không phải một GC stop-the-world phase.
+
+Các hình 3.15–3.17 trong sách lần lượt vẽ một key trong bucket, thêm key thứ hai va chạm vào cùng bucket, rồi nối overflow bucket khi bucket chính đầy. Trong sơ đồ, **"two"** và **"six"** cùng được minh họa ở index 0; đó là đầu vào được chọn để giải thích va chạm, không phải bucket cố định của một chuỗi trong mọi lần chạy. Lookup đi tới bucket đã chọn rồi so sánh các key ứng viên trong bucket và overflow chain. Theo mô hình cũ của sách, trường hợp xấu nhất tốn **O(p)** với **p** là số phần tử cần xét trong bucket và các bucket tràn của nó; tra cứu điển hình kỳ vọng gần **O(1)** khi hash phân bố tốt. Đây là mô hình của runtime lịch sử bên dưới, không phải layout của map built-in hiện nay.
 
 ### Swiss Tables được đưa vào Go 1.24
 
@@ -225,7 +290,35 @@ from Go 1.24:
 
 ## Xóa entry và trả bộ nhớ là hai thời điểm khác nhau
 
+Để khảo sát vấn đề này, sách bắt đầu với một map kiểu **map[int][128]byte**, chèn một triệu entry, xóa toàn bộ rồi chạy GC trong khi map vẫn còn được giữ. Ví dụ này tách hai câu hỏi: entry đã biến mất khỏi lookup chưa, và vùng lưu nội bộ của map có giảm theo không? Kết quả số đo được đọc theo runtime và môi trường benchmark của sách, không phải cam kết cho mọi phiên bản Go.
+
+Trong lần chạy được in trong sách, `Alloc/1024` xấp xỉ 0 MB lúc đầu, 461 MB sau khi chèn một triệu entry và 293 MB sau khi xóa rồi chạy GC. Chương trình giữ map sống qua lần đo cuối bằng `runtime.KeepAlive(m)`, nên GC không thể thu hồi chính map đó. Với kiểu value là `[128]byte`, runtime cũ lưu dữ liệu lớn ngay trong vùng bucket; xóa entry không làm vùng bucket ấy co lại.
+
+Sách thử thêm `map[int]*[128]byte`. Lúc chèn một triệu entry, số đo khoảng 182 MB; sau khi xóa và GC còn khoảng 38 MB. Bucket chỉ cần giữ pointer, còn các mảng 128 byte mà entry trỏ tới có thể được thu hồi khi không còn tham chiếu. Đổi lại, mỗi value cần một object riêng, thêm một lần truy cập qua pointer và thêm công việc cho GC. Các con số này là kết quả của runtime cũ và workload trong sách; không dự đoán chính xác footprint của map trên runtime hiện nay.
+
+| Kiểu map trong ví dụ sách | Sau khi chèn 1 triệu entry | Sau khi xóa entry và chạy GC |
+| --- | ---: | ---: |
+| `map[int][128]byte` | khoảng 461 MB | khoảng 293 MB |
+| `map[int]*[128]byte` | khoảng 182 MB | khoảng 38 MB |
+
+Đây là số `Alloc/1024` mà chương trình in ra, không phải RSS và không phải giới hạn bộ nhớ của map. Nó minh họa vì sao “đã xóa key” và “đã giảm dung lượng lưu trữ” là hai sự kiện khác nhau. Từ Go 1.24, built-in map dùng Swiss Tables nên sơ đồ bucket cũ và các con số trên không còn mô tả layout hiện tại. Hợp đồng ngôn ngữ vẫn không hứa `delete` hay `clear` sẽ thu nhỏ map; nếu cần dựa vào storage hiện tại, hãy kiểm tra phiên bản runtime và đo workload của mình.
+
 `delete` lẫn `clear` đều không hứa storage thu nhỏ ngay. Nếu map từng lớn nhưng sẽ chỉ còn ít entry lâu dài, có thể chép những entry cần giữ sang map mới. Storage cũ chỉ có thể được thu hồi khi mọi alias ngừng giữ nó. Nếu không cần entry nào, bỏ toàn bộ tham chiếu tới map. Cả hai cách đều cần đồng bộ khi goroutine khác còn sử dụng.
+
+```go
+active := map[string]int{"a": 1, "b": 2}
+keep := map[string]bool{"a": true}
+smaller := make(map[string]int, len(active))
+for key, value := range active {
+    if keep[key] {
+        smaller[key] = value
+    }
+}
+active = smaller
+fmt.Println(active) // map[a:1]
+```
+
+Trong lúc dựng `smaller`, map cũ và map mới cùng tồn tại nên có thể tốn thêm bộ nhớ tạm thời. Phép gán cuối chỉ thay biến `active`; alias khác vẫn giữ map cũ. Nếu value chứa slice, map hoặc pointer, việc chép entry cũng chỉ là shallow copy. Chỉ làm compact khi lượng entry sống giảm đáng kể và lợi ích bộ nhớ dự kiến đáng với chi phí chép.
 
 Đủ điều kiện cho GC thu hồi là một bước; trả page về hệ điều hành lại là bước khác. RSS không nhất thiết giảm ngay khi entry biến mất. Bài [Garbage collection](/vi/notes/go/garbage_collection/) giải thích các phép đo ấy.
 
@@ -243,7 +336,11 @@ from Go 1.24:
 
 ## Tài liệu đối chiếu
 
-- [Go specification: maps](https://go.dev/ref/spec#Map_types), [indexing](https://go.dev/ref/spec#Index_expressions) và [range](https://go.dev/ref/spec#For_range) — hành vi ngôn ngữ.
+- [Go specification: maps](https://go.dev/ref/spec#Map_types), [indexing](https://go.dev/ref/spec#Index_expressions), [make](https://go.dev/ref/spec#Making_slices_maps_and_channels) và [range](https://go.dev/ref/spec#For_range) — hành vi ngôn ngữ.
+- [Package maps](https://pkg.go.dev/maps) — `maps.Equal`, `maps.EqualFunc` và các thao tác map tổng quát từ Go 1.21.
 - [Swiss Table maps](https://go.dev/blog/swisstable) — thiết kế Go 1.24 và lý do tổ chức grow.
-- [sync.Map](https://pkg.go.dev/sync#Map) và [RWMutex](https://pkg.go.dev/sync#RWMutex) — hợp đồng API.
-- [Map source Go 1.23](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go), [sync.Map source Go 1.23](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go) và [Go 1.24 release notes](https://go.dev/doc/go1.24#sync) — implementation lịch sử và thời điểm chuyển đổi.
+- [Mã nguồn map runtime hiện tại](https://go.dev/src/internal/runtime/maps/map.go) — chi tiết implementation thay đổi theo phiên bản.
+- [Compiler and runtime optimizations](https://go.dev/wiki/CompilerOptimizations) — trường hợp tra `map[string]T` trực tiếp từ `[]byte` và cảnh báo optimization không phải bảo đảm của ngôn ngữ.
+- [sync.Map](https://pkg.go.dev/sync#Map), [RWMutex](https://pkg.go.dev/sync#RWMutex) và [Go memory model](https://go.dev/ref/mem) — hợp đồng đồng bộ và yêu cầu serialize truy cập ghi.
+- [Go FAQ: map concurrency](https://go.dev/doc/faq#atomic_maps) — vì sao map thông thường không tự khóa.
+- [Map source Go 1.23](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go), [sync.Map source Go 1.23](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go), [sync.Map source hiện tại](https://go.dev/src/sync/map.go) và [Go 1.24 release notes](https://go.dev/doc/go1.24#sync) — implementation lịch sử và thời điểm chuyển đổi.

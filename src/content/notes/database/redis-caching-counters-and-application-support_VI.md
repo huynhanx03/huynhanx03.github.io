@@ -54,7 +54,7 @@ Một helper đo thời gian thực thi có thể tự ghi metric cho route/quer
 
 Ví dụ trong sách biến IPv4 dạng `a.b.c.d` thành số nguyên 32-bit: `a×256³ + b×256² + c×256 + d`. ZSET lưu mỗi đầu khoảng IP làm score và member phải duy nhất: sách ghép city ID với số thứ tự dòng vì nhiều range có thể trỏ về cùng city. Khi tra, bỏ hậu tố duy nhất để lấy city ID gốc; Hash ánh xạ ID đó sang tên thành phố, vùng và quốc gia. Với IP cần tra, lấy member có score lớn nhất nhưng không vượt IP bằng reverse score range giới hạn một kết quả; sau đó đọc Hash để lấy thông tin.
 
-Đây là một ứng dụng của Sorted set cho “tìm mốc gần nhất bên trái”, không phải chỉ xếp hạng. Import cần kiểm tra header, khoảng trùng/lệch, city ID rỗng, encoding và version dataset; bản GeoLite được nêu trong sách là dữ liệu/lịch sử cũ, phải dùng nguồn hiện tại với điều khoản phù hợp. Ví dụ chỉ xử lý IPv4; IPv6 cần biểu diễn rộng hơn và cần xác định proxy/CDN nào cung cấp client IP đáng tin. Địa chỉ IP cho biết vị trí ước lượng, không chứng minh nơi ở của người dùng.
+Đây là một ứng dụng của Sorted set cho “tìm mốc gần nhất bên trái”, không phải chỉ xếp hạng. Import cần kiểm tra header, khoảng trùng/lệch, city ID rỗng, encoding và version dataset. Chọn nhà cung cấp dữ liệu IP theo giấy phép, lịch cập nhật và độ chính xác; kiểm tra cả IPv4 lẫn IPv6, đồng thời xác định proxy/CDN nào cung cấp client IP đáng tin. Địa chỉ IP chỉ cho vị trí ước lượng, không chứng minh nơi ở của người dùng.
 
 ## Cấu hình runtime và service discovery
 
@@ -64,7 +64,7 @@ Có thể giữ endpoint/config từng component dưới key namespace riêng v�
 
 Ứng dụng nên cache cấu hình trong process, refresh định kỳ hoặc nhận invalidation, rồi cập nhật client/pool khi version đổi. Khi thay endpoint, cần drain connection cũ, timeout/retry có giới hạn và không tạo connection mới trên từng command. Luồng trong sách đọc `config:<type>:<component>`, giữ config cùng thời điểm kiểm tra trong process, rồi đọc lại Redis sau cache window ngắn (ví dụ 1 giây); chỉ khi giá trị đổi mới tạo connection cho component đó. Decorator gắn tên component với hàm để truyền đúng connection pool lúc gọi thay vì truyền thủ công ở mọi nơi. Khi triển khai thật, validate/version config, tạo pool mới trước, chuyển request mới sang pool đó rồi drain pool cũ; cập nhật nửa chừng có thể trộn endpoint hoặc tạo reconnect storm. Redis không thể là cách duy nhất để tìm endpoint ban đầu của chính Redis directory.
 
-Hai hàm mẫu khởi tạo thời điểm kiểm tra bằng `None`, rồi so trực tiếp với `time.time()`. Đó là mã Python 2: Python 3 báo `TypeError` khi so `None` với số. Bản hiện đại cần kiểm tra trường hợp chưa có giá trị trước phép trừ, chẳng hạn `last_checked is None or now - last_checked >= wait`; dùng đồng hồ monotonic cho khoảng refresh để đồng hồ hệ thống chỉnh giờ không làm cache sống quá lâu hoặc refresh liên tục.
+Khi viết helper refresh, xử lý riêng trạng thái chưa có lần kiểm tra trước khi tính thời gian: `last_checked is None or now - last_checked >= wait`. Dùng đồng hồ monotonic cho khoảng refresh để việc chỉnh giờ hệ thống không làm cache sống quá lâu hoặc kích hoạt refresh liên tục.
 
 ## Đừng dùng cache làm nguồn sự thật vô tình
 

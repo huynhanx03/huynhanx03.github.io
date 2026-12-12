@@ -1,0 +1,90 @@
+---
+import PortfolioLayout from '../../layouts/PortfolioLayout.astro';
+import { getSiteConfig } from '../../data/portfolio';
+import { getMessages, localizedSite, requireLocale } from '../../i18n';
+import { buildLocalizedPageSchemas, getLocalizedPageUrls, localizedStaticPaths } from '../../lib/page-seo';
+
+export function getStaticPaths() { return localizedStaticPaths(); }
+const locale = requireLocale(Astro.props.locale);
+const copy = getMessages(locale);
+const site = localizedSite(getSiteConfig(), locale);
+const page = copy.pages.settings;
+const urls = getLocalizedPageUrls(locale, '/settings', Astro.site ?? Astro.url);
+const schemas = buildLocalizedPageSchemas({ site, locale, urls, name: page.title, description: page.description, homeLabel: copy.nav.home });
+const defaultSetting = (value: string | undefined) => value === undefined || value.trim() === '' || !['false', '0', 'off'].includes(value.trim().toLowerCase());
+const settings = [
+  { id: 'site-menu', preferenceKey: 'portfolio-show-site-menu', rootAttribute: 'siteMenu', defaultAttribute: 'siteMenuDefault', defaultEnabled: defaultSetting(import.meta.env.PUBLIC_SITE_MENU_DEFAULT_VISIBLE), copy: page.siteMenu },
+  { id: 'settings-link', preferenceKey: 'portfolio-show-settings-link', rootAttribute: 'settingsLink', defaultAttribute: 'settingsLinkDefault', defaultEnabled: defaultSetting(import.meta.env.PUBLIC_SETTINGS_LINK_DEFAULT_VISIBLE), copy: page.settingsLink },
+  { id: 'comments', preferenceKey: 'portfolio-show-note-comments', rootAttribute: 'noteComments', defaultAttribute: 'noteCommentsDefault', defaultEnabled: defaultSetting(import.meta.env.PUBLIC_NOTE_COMMENTS_DEFAULT_VISIBLE), copy: page.comments },
+];
+---
+
+<PortfolioLayout title={`${page.title} | ${site.name}`} description={page.description} locale={locale} canonicalUrl={urls.canonical} alternateUrls={urls.alternateUrls} localeSwitchUrl={urls.localeSwitchUrl} structuredData={schemas}>
+  <section class="content-page container settings-page">
+    <header class="content-page-header">
+      <h1>{page.title}</h1>
+      <p>{page.description}</p>
+    </header>
+
+    <div class="settings-options">
+      {settings.map((setting) => <section
+        class="settings-card"
+        aria-labelledby={`settings-${setting.id}-title`}
+        data-setting-card
+        data-preference-key={setting.preferenceKey}
+        data-root-attribute={setting.rootAttribute}
+        data-default-attribute={setting.defaultAttribute}
+      >
+        <div class="settings-card-copy">
+          <h2 id={`settings-${setting.id}-title`}>{setting.copy.title}</h2>
+          <p>{setting.copy.description}</p>
+          <p class="settings-status" role="status" aria-live="polite" data-setting-status data-enabled-message={setting.copy.enabled} data-disabled-message={setting.copy.disabled}>{setting.copy.enabled}</p>
+        </div>
+        <label class="settings-switch-label">
+          <span class="sr-only">{setting.copy.label}</span>
+          <input class="settings-switch" type="checkbox" role="switch" checked={setting.defaultEnabled} data-setting-toggle aria-label={setting.copy.label} />
+        </label>
+      </section>)}
+    </div>
+  </section>
+</PortfolioLayout>
+
+<script is:inline>
+  document.querySelectorAll('[data-setting-card]').forEach((card) => {
+    if (!(card instanceof HTMLElement)) return;
+    const toggle = card.querySelector('[data-setting-toggle]');
+    const status = card.querySelector('[data-setting-status]');
+    const preferenceKey = card.dataset.preferenceKey;
+    const rootAttribute = card.dataset.rootAttribute;
+    const defaultAttribute = card.dataset.defaultAttribute;
+    if (!(toggle instanceof HTMLInputElement) || !(status instanceof HTMLElement) || !preferenceKey || !rootAttribute || !defaultAttribute) return;
+
+    let storedPreference;
+    try {
+      storedPreference = localStorage.getItem(preferenceKey);
+    } catch {}
+    const defaultEnabled = document.documentElement.dataset[defaultAttribute] !== 'hidden';
+    const enabled = storedPreference === 'true'
+      ? true
+      : storedPreference === 'false'
+        ? false
+        : defaultEnabled;
+
+    const updateSetting = (nextEnabled, savePreference = false) => {
+      toggle.checked = nextEnabled;
+      document.documentElement.dataset[rootAttribute] = nextEnabled ? 'visible' : 'hidden';
+      status.textContent = nextEnabled ? status.dataset.enabledMessage : status.dataset.disabledMessage;
+      if (savePreference) {
+        try {
+          localStorage.setItem(preferenceKey, String(nextEnabled));
+        } catch {}
+      }
+    };
+
+    updateSetting(enabled);
+    toggle.addEventListener('change', () => updateSetting(toggle.checked, true));
+    if (rootAttribute === 'siteMenu') {
+      document.querySelector('[data-site-menu-restore]')?.addEventListener('click', () => updateSetting(true, true));
+    }
+  });
+</script>

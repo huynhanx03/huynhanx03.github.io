@@ -8,13 +8,22 @@ series: "DSA nâng cao"
 seriesOrder: 18
 tags: ["euler-path", "hamilton-path", "hierholzer", "backtracking"]
 description: "Điều kiện Euler và thuật toán Hierholzer; vì sao Hamilton cần tìm kiếm khó hơn."
+sources:
+  - title: "Paths — Cornell CS 2800, Lecture 36"
+    url: "https://www.cs.cornell.edu/courses/cs2800/2017sp/lectures/lec36-graphs2.html"
+  - title: "Eulerian algorithms — NetworkX 3.7 source and documentation"
+    url: "https://networkx.org/documentation/stable/_modules/networkx/algorithms/euler.html"
+  - title: "DAGs and Dynamic Programming — CMU 15-451, Spring 2026, Lecture 3"
+    url: "https://www.cs.cmu.edu/~yangp/15-451/lecture3.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một xe kiểm tra đường cần đi qua mọi đoạn đường; một người thăm địa điểm cần ghé mọi điểm đúng một lần. Hai yêu cầu đều vẽ được thành đường trên đồ thị nhưng không kiểm soát cùng đối tượng. Euler dùng **mỗi cạnh đúng một lần**, cho phép thăm lại đỉnh; Hamilton dùng **mỗi đỉnh đúng một lần**.
 
 Chu trình tương ứng quay về điểm xuất phát. Bài Euler vô hướng có tiêu chuẩn bậc và liên thông cùng thuật toán tuyến tính. Hamilton tổng quát cần tìm kiếm hoặc DP mũ; không thể lấy điều kiện bậc của Euler để kết luận cho nó. Bài này chỉ trình bày điều kiện Euler cho đồ thị vô hướng.
+
+Trong đồ thị tổng quát, bài toán quyết định có đường Hamilton là NP-complete: một nghiệm có thể kiểm tra nhanh, nhưng chưa biết thuật toán thời gian đa thức cho mọi đầu vào. Điều đó không chứng minh rằng thuật toán đa thức là bất khả thi; nó cho biết câu hỏi này gắn với bài toán P so với NP. Với Hamilton, bài này tập trung vào quay lui và quy hoạch động cho đồ thị nhỏ.
 
 ## Ghép từng lần đi vào với một lần đi ra
 
@@ -48,11 +57,17 @@ Sau thuật toán có thể kiểm tra số ID đã dùng bằng `E` và số đ
 
 Hai tam giác chỉ chung một đỉnh có mọi bậc chẵn và có chu trình Euler: đi một tam giác rồi đi tam giác kia. Nhưng không có chu trình Hamilton qua toàn bộ: để nối hai phía và quay lại, phải thăm đỉnh chung nhiều hơn một lần. Ví dụ tách rõ “dùng cạnh một lần” và “dùng đỉnh một lần”.
 
-Quay lui Hamilton chọn một đỉnh kề chưa thăm, đánh dấu, đi sâu rồi hoàn tác. Kiểm tra visited giữ điều kiện không lặp đỉnh, nhưng không làm số nhánh nhỏ trong mọi trường hợp; một cận tìm kiếm thô là `O(V!)` với kiểm tra cạnh hằng số theo biểu diễn thích hợp.
+Quay lui Hamilton chọn một đỉnh kề chưa thăm, đánh dấu, đi sâu rồi hoàn tác. Kiểm tra `visited` giữ điều kiện không lặp đỉnh, nhưng không làm số nhánh nhỏ trong mọi trường hợp. Quét mọi thứ tự đỉnh có `V!` ứng viên; kiểm tra tối đa `V−1` cạnh trên mỗi thứ tự cho cận an toàn `O(V·V!)` thời gian. Quay lui có thể bỏ sớm thứ tự sai ngay khi gặp cặp đỉnh không kề nhau, nhưng trong trường hợp xấu vẫn có số bước giai thừa. Bộ nhớ cho đường hiện tại và `visited` là `O(V)`.
 
-Với `V` nhỏ, đặt `dp[mask][v]` là có đường đi dùng đúng tập đỉnh trong `mask` và kết thúc tại `v`. Muốn bắt đầu ở 0, cơ sở chỉ có `dp[1<<0][0]=true`. Từ trạng thái đúng, nối sang `u` chưa có trong mask nếu có cạnh `v-u`, rồi đánh dấu trạng thái `mask|(1<<u),u`. Mỗi bước tăng số bit nên tính theo kích thước tập hoặc thứ tự mask phù hợp.
+Với `V` nhỏ, đặt `dp[mask][v]` là có đường đi dùng đúng các đỉnh trong `mask` và kết thúc tại `v`. Nếu cần biết có **đường Hamilton bắt đầu ở bất kỳ đâu**, đặt `dp[1<<v][v]=true` cho mọi `v`. Từ trạng thái đúng, nối từ đầu cuối `u` sang đỉnh mới `v` nếu có cạnh `u-v`:
 
-Có `2^V V` trạng thái, mỗi trạng thái thử `V` đích với ma trận kề, cho `O(2^V V²)` thời gian và `O(2^V V)` bộ nhớ. Muốn chu trình, cố định đỉnh đầu và ở mask đầy đủ còn phải kiểm tra cạnh từ `v` về 0. Muốn xuất đường đi, lưu predecessor hoặc tái dựng từ bảng. Kiểu bitmask phải đủ rộng cho `V` và bộ nhớ thực tế thường giới hạn trước cả độ rộng bit.
+`dp[mask][v] = OR dp[mask without v][u]` với mọi `u` trong `mask without v` có cạnh `u-v`.
+
+Khi `mask` chứa mọi đỉnh, có đường Hamilton nếu ít nhất một `dp[mask][v]` đúng. Với **chu trình Hamilton**, có thể cố định điểm bắt đầu là 0 vì xoay vòng không đổi chu trình: chỉ đặt `dp[1<<0][0]=true`, rồi chấp nhận trạng thái đầy đủ kết thúc tại `v` khi còn có cạnh `v-0`. Không được dùng cơ sở cố định 0 để trả lời bài toán đường Hamilton không chỉ định điểm đầu, vì đường hợp lệ có thể không đi qua 0 ở đầu.
+
+Nếu cạnh có cost và cần tìm đường đi rẻ nhất qua mọi đỉnh, thay giá trị boolean bằng cost nhỏ nhất. Với đường bắt đầu tự do, cost của mỗi trạng thái đơn ban đầu là 0; với chu trình cố định 0, chỉ trạng thái của 0 có cost 0. Mỗi bước lấy `min(dp[mask without v][u]+cost(u,v))`. Với chu trình, cộng thêm cost cạnh quay về 0 trước khi lấy min.
+
+Có `2^V V` trạng thái; thử tối đa `V` đỉnh trước đó cho mỗi trạng thái bằng ma trận kề, nên thời gian là `O(2^V V²)` và bộ nhớ `O(2^V V)`. Muốn xuất đường đi, lưu predecessor hoặc tái dựng từ bảng. Kiểu bitmask phải đủ rộng cho `V`; bộ nhớ thường thành giới hạn trước độ rộng bit.
 
 ```note-visualization
 {"id":"hamilton-search","preset":"normal"}
@@ -60,6 +75,6 @@ Có `2^V V` trạng thái, mỗi trạng thái thử `V` đích với ma trận 
 
 Các điều kiện đủ như Dirac có giả định riêng và không phải tiêu chuẩn cần–đủ đơn giản cho Hamilton tổng quát. Bài có trọng số yêu cầu chu trình ngắn nhất qua mọi đỉnh là TSP: thêm mục tiêu tối ưu chi phí lên câu hỏi tồn tại Hamilton, nên cần thuật toán và trạng thái phù hợp, không chỉ kiểm tra bậc.
 
-**Tự kiểm tra:** đường 0-1-2 có chu trình Euler không? Vì sao hai cạnh song song cần ID khác nhau? DP Hamilton bắt đầu ở 0 chấp nhận chu trình lúc nào?
+**Tự kiểm tra:** đường 0-1-2 có chu trình Euler không? Vì sao hai cạnh song song cần ID khác nhau? Khác nhau thế nào giữa cơ sở DP cho đường Hamilton tự do và chu trình Hamilton bắt đầu ở 0?
 
-**Giải thích:** có đường Euler mở nhưng không có chu trình vì hai đỉnh lẻ. Hai cạnh là hai lần sử dụng độc lập; cùng ID sẽ đánh dấu nhầm một cạnh chưa đi. Chu trình cần trạng thái mask đầy đủ kết thúc ở `v` và có cạnh `v→0`; chỉ thăm đủ đỉnh mới bảo đảm đường Hamilton, chưa bảo đảm khép vòng.
+**Giải thích:** có đường Euler mở nhưng không có chu trình vì hai đỉnh lẻ. Hai cạnh là hai lần sử dụng độc lập; cùng ID sẽ đánh dấu nhầm một cạnh chưa đi. Đường Hamilton tự do khởi tạo mọi trạng thái đơn `dp[1<<v][v]`; chu trình cố định 0 chỉ khởi tạo `dp[1<<0][0]` rồi còn phải kiểm tra cạnh `v→0`. Thăm đủ đỉnh chỉ tạo đường Hamilton, chưa bảo đảm khép vòng.

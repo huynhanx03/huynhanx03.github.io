@@ -9,7 +9,7 @@ seriesOrder: 6
 tags: ["number-theory", "quadratic-residue", "tonelli-shanks", "discrete-log", "bsgs"]
 description: "Hai bài toán đảo phép lũy thừa modulo và những giả định phải nói rõ."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Tính `3^5 mod 7` chỉ cần vài lần bình phương. Nhưng nếu biết kết quả bằng 5 và cần tìm số mũ, ta không thể lấy logarit thực rồi làm tròn. Tương tự, một số có thể có hai căn bậc hai modulo, hoặc không có căn nào. Phép đảo phụ thuộc cấu trúc phần dư, không đi theo thứ tự của trục số thực.
@@ -42,6 +42,34 @@ Viết `p−1=q·2^s`, q lẻ. Chọn non-residue z bằng tiêu chuẩn Euler v
 
 Nếu t≠1, tìm số i nhỏ nhất trong 1..M−1 sao cho `t^(2^i)=1`. Đặt `b=c^(2^(M−i−1))`, rồi cập nhật `r←rb`, `t←tb²`, `c←b²`, `M←i`, tất cả theo modulo p. Cả r² và a·t đều được nhân b² nên invariant giữ nguyên; cách chọn b làm bậc còn lại của t nhỏ hơn, thể hiện qua M giảm. Vì M giảm chặt, vòng lặp dừng khi t=1 dưới các giả định hợp lệ.
 
+Đây là khung thuật toán với phép nhân và lũy thừa đã được tính modulo p. Hàm trả về một căn; căn còn lại là `p−r` khi `a≠0`.
+
+```text
+TonelliShanks(a, p):
+    nếu p = 2: trả về a mod 2
+    a ← a mod p
+    nếu a = 0: trả về 0
+    nếu powmod(a, (p−1)/2, p) ≠ 1: trả về NO_ROOT
+
+    q ← p−1; s ← 0
+    trong khi q chẵn: q ← q/2; s ← s+1
+    z ← số đầu tiên từ 2 có powmod(z, (p−1)/2, p) = p−1
+    r ← powmod(a, (q+1)/2, p)
+    t ← powmod(a, q, p)
+    c ← powmod(z, q, p); M ← s
+
+    trong khi t ≠ 1:
+        tìm i nhỏ nhất ≥ 1 sao cho powmod(t, 2^i, p) = 1
+        # Theo bất biến, i < M; không tìm thấy nghĩa là giả định/tính toán đã sai.
+        b ← powmod(c, 2^(M−i−1), p)
+        r ← r·b mod p
+        t ← t·b² mod p
+        c ← b² mod p; M ← i
+    trả về r
+```
+
+Phép tìm `z` ở đây duyệt tuần tự cho dễ đọc. Nó chắc chắn gặp non-residue khi p là prime lẻ, nhưng riêng bước duyệt đó không có cận thời gian nhỏ đã chứng minh trong note; cách chọn ngẫu nhiên có kỳ vọng số lần thử hằng.
+
 Bất biến về bậc còn gồm `ord(c)=2^M` và `ord(t)` chia `2^(M−1)`, nên i luôn tồn tại khi t≠1. Ban đầu, điều này theo tiêu chuẩn Euler cho z và a. Sau đó t và b² đều có bậc `2^i`: nâng tới `2^(i−1)` đều cho −1, nên tích cho 1. Vì vậy t mới có bậc nhỏ hơn `2^i`, đúng với M mới bằng i. [Ghi chú MIT về Tonelli](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec11/) giải thích tính chất giảm bậc này.
 
 Ví dụ p=13,a=10: p−1=3·4 nên q=3,s=2. Chọn z=2 là non-residue; r=10²≡9, t=10³≡12, c=2³≡8. Vì t²=1 nên i=1, b=8. Sau cập nhật, r=9·8≡7 và t=12·8²≡1. Quả thật 7²≡10; căn còn lại là 6.
@@ -56,7 +84,31 @@ Bản tìm i bằng bình phương trực tiếp có O(log p+s²) phép nhân mo
 
 Bây giờ xét `g^x≡h (mod p)` với g≠0. Các lũy thừa g lặp sau ord(g), bậc của g. Nếu h không thuộc nhóm con do g sinh, không có nghiệm; h=0 cũng không thể đạt bằng lũy thừa của g khác 0 trong nhóm nhân.
 
-Chọn `m=ceil(sqrt(ord(g)))`. Mọi x trong [0,ord(g)) viết được `x=im+j`, 0≤j<m. Chuyển phương trình thành `g^j ≡ h·g^(−im)`. Baby-step giant-step lưu các g^j, rồi đi các bước lớn h, h·g^(−m), h·g^(−2m),... để tìm giá trị gặp nhau.
+Đặt `N=ord(g)` nếu biết bậc, rồi chọn `m=ceil(sqrt(N))`. Mọi x trong [0,N) viết được `x=im+j`, 0≤j<m. Chuyển phương trình thành `g^j ≡ h·g^(−im)`. Baby-step giant-step lưu các g^j, rồi đi các bước lớn h, h·g^(−m), h·g^(−2m),... để tìm giá trị gặp nhau.
+
+Ta có thể dùng chính bậc `ord(g)` làm giới hạn `N`; nếu chưa biết bậc, dùng một cận `N≥ord(g)` như p−1. Với cách chia `x=i·m+j`, cần chạy `ceil(N/m)` bước lớn — không mặc định luôn có đúng m bước khi N không phải số chính phương. Pseudocode sau trả về số mũ không âm nhỏ nhất trong miền tìm kiếm:
+
+```text
+BabyStepGiantStep(g, h, p, N):
+    # p prime, 0 < g < p, 0 ≤ h < p, ord(g) ≤ N ≤ p−1
+    m ← ceil(sqrt(N))
+    baby ← bảng rỗng
+    value ← 1
+    cho j từ 0 đến m−1:
+        nếu value chưa có trong baby: baby[value] ← j
+        value ← value·g mod p
+
+    stride ← inverse(powmod(g, m, p), p)
+    value ← h
+    cho i từ 0 khi i·m < N:
+        nếu value có trong baby:
+            x ← i·m + baby[value]
+            nếu x < N và powmod(g, x, p) = h: trả về x
+        value ← value·stride mod p
+    trả về NO_SOLUTION
+```
+
+Mỗi phép tra bảng giữ j nhỏ nhất để tìm nghiệm nhỏ nhất trong khối đó. Điều kiện `x<N` loại ứng viên lọt ra ngoài khối cuối; kiểm tra PowMod xác nhận kết quả trước khi trả về. Trong code số nguyên cố định, phải tính `ceil(sqrt(N))` và `i·m+j` không tràn.
 
 Modulo 7, lấy g=3,h=5 và ord=6, m=3. Baby steps là `1→0,3→1,2→2`. Giant đầu 5 chưa có; `3³≡6`, nghịch đảo 6 cũng là 6, giant tiếp `5·6≡2`, gặp j=2. Vậy x=1·3+2=5; kiểm tra 3⁵≡5.
 
@@ -64,7 +116,7 @@ Modulo 7, lấy g=3,h=5 và ord=6, m=3. Baby steps là `1→0,3→1,2→2`. Gian
 {"id":"bsgs","preset":"normal"}
 ```
 
-Với bảng hash lookup trung bình O(1), thời gian kỳ vọng và bộ nhớ O(√ord(g)), ngoài các bước lũy thừa/nghịch đảo ban đầu. Nếu chỉ biết cận p−1, dùng nó làm độ dài phủ miền vẫn tìm được nghiệm nếu có, nhưng có thể tốn hơn bậc thực. Nếu cần nghiệm nhỏ nhất, giữ j nhỏ nhất cho mỗi giá trị và xét/cập nhật các ứng viên hợp lệ, không tùy ý ghi đè bằng lần xuất hiện cuối.
+Với bảng hash lookup trung bình O(1), thời gian kỳ vọng và bộ nhớ O(√N), ngoài các bước lũy thừa/nghịch đảo ban đầu. Có thể đổi thời gian lấy bộ nhớ: lưu r baby steps rồi chạy khoảng N/r giant steps, tổng công việc O(r+N/r); hai phần cân bằng quanh √N. Nếu chỉ biết cận p−1, dùng cận đó vẫn phủ mọi nghiệm nhưng có thể tốn hơn bậc thực. Nếu nghiệm ngoài nhóm con, không có bước gặp nhau trong miền đã phủ.
 
 Bất cứ ứng viên nào cũng nên được kiểm tra bằng PowMod, giới hạn vào miền yêu cầu và xử lý chuyện bậc nhỏ làm nhiều số mũ tương đương. Gần giới hạn 64-bit, √p vẫn có thể cần hàng tỷ entry; cận căn không có nghĩa luôn khả thi. Sự khó khăn của discrete log trong các nhóm được chọn thích hợp có vai trò trong mật mã, nhưng tham số và nhóm an toàn là một chủ đề khác.
 
@@ -78,4 +130,4 @@ Bất cứ ứng viên nào cũng nên được kiểm tra bằng PowMod, giới
 
 ## Tài liệu
 
-[MIT 18.781 — Square Roots, Tonelli’s Algorithm](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec11/) cùng các bài về order/primitive roots trong [lecture notes](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/pages/lecture-notes/) cung cấp nền tảng nhóm phần dư. [VNOI — discrete log](https://wiki.vnoi.info/algo/math/discrete-log) là đường đọc thêm về triển khai.
+[MIT 18.781 — Square Roots, Tonelli’s Algorithm](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec11/) trình bày phép giảm bậc trong Tonelli–Shanks; các bài về order/primitive roots trong [lecture notes](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/pages/lecture-notes/) cung cấp nền tảng nhóm phần dư. [MIT 18.783 — Generic Algorithms for the Discrete Logarithm Problem](https://ocw.mit.edu/courses/18-783-elliptic-curves-spring-2021/97019b835708dff9cb26f4dcd7d17ada_MIT18_783S21_notes9.pdf) dẫn xuất BSGS, cách phát hiện phần tử ngoài nhóm con, độ phức tạp và đổi thời gian lấy bộ nhớ. [VNOI — discrete log](https://wiki.vnoi.info/algo/math/discrete-log) là đường đọc thêm về triển khai.

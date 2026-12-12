@@ -2,8 +2,8 @@
 title: "Con trỏ: sửa một biến qua địa chỉ và theo dõi dữ liệu chung"
 category: "Go"
 tags: ["golang", "basics", "pointers", "memory"]
-description: "Phân biệt sao chép pointer, sửa giá trị được trỏ tới và thay pointer; hiểu nil, new, vòng đời biến và điều kiện chọn pointer."
-updated: 2026-10-15
+description: "Phân biệt sao chép pointer, sửa giá trị được trỏ tới và thay pointer; hiểu nil, receiver, alias và lifetime dữ liệu."
+updated: 2026-11-08
 translationKey: "go/pointers"
 ---
 
@@ -67,6 +67,27 @@ Nếu cần caller chuyển sang một đối tượng khác, cách thường r�
 
 Slice và map là ví dụ liên quan: truyền chúng bằng giá trị vẫn có thể sửa dữ liệu nền dùng chung, nên thường không cần `*[]T` hoặc `*map[K]V` chỉ để sửa phần tử. Pointer tới slice có ý nghĩa khác, chẳng hạn khi API thực sự cần thay chính giá trị slice ở caller. [Bài slice](/vi/notes/go/slices/) giải thích vì sao thường trả slice sau `append`.
 
+## Chọn pointer receiver khi method cần sửa đối tượng
+
+Receiver cũng là một tham số của method. Value receiver nhận bản sao giá trị; pointer receiver nhận bản sao địa chỉ rồi truy cập đối tượng đang được trỏ tới:
+
+```go
+type Counter struct{ value int }
+
+func (c Counter) Value() int { return c.value }
+func (c *Counter) Add(delta int) { c.value += delta }
+
+counter := Counter{value: 1}
+counter.Add(2)
+fmt.Println(counter.Value()) // 3
+```
+
+`Add` cần pointer receiver vì nó phải sửa `counter.value` gốc. Khi gọi `counter.Add(2)`, Go cho phép lấy địa chỉ của biến addressable ấy và gọi tương đương `(&counter).Add(2)`. Pointer vẫn được truyền bằng giá trị: method nhận bản sao pointer, còn đích mà nó trỏ tới được dùng chung.
+
+Dùng pointer receiver khi method cần thay state của đối tượng hoặc receiver có field không nên bị copy mỗi lần gọi, như mutex đã dùng. Lựa chọn này chỉ tránh copy receiver trong lời gọi method; nó không ngăn các bản copy ở những nơi khác trong chương trình. Pointer receiver cũng có thể tránh copy một struct lớn, nhưng chỉ benchmark workload thật mới cho biết chi phí đó có đáng kể không. Value receiver thường hợp với kiểu nhỏ được dùng như giá trị độc lập. Giữ receiver nhất quán giúp API dễ đoán; lựa chọn cũng ảnh hưởng method set mà value và pointer dùng để thỏa interface.
+
+Value receiver không đảm bảo mọi dữ liệu bên trong được tách riêng: nếu struct chứa slice, map hoặc pointer, bản sao ở ngoài vẫn có thể trỏ tới dữ liệu chung. Bài [method và receiver](/vi/notes/go/methods/) đi sâu vào method set, method value và các trường hợp chọn receiver.
+
 ## nil diễn đạt không có đích truy cập
 
 ```go
@@ -118,6 +139,8 @@ Go cho phép ví dụ này. `n` được tạo trong hàm nhưng phải sống �
 
 Compiler dùng **escape analysis** để xác định dữ liệu có cần tồn tại ngoài phạm vi có thể bố trí trên stack hay không. Trả địa chỉ biến cục bộ thường làm biến escape, nhưng inline và các tối ưu khác có thể thay đổi quyết định cấp phát tại nơi gọi. Chỉ thấy `new` hoặc `&` trong code chưa đủ kết luận có heap allocation.
 
+Chiều truyền pointer không tự quyết định nơi lưu: nếu hàm được gọi chỉ đọc giá trị trong lúc caller vẫn còn hoạt động và không giữ pointer lại, biến của caller có thể vẫn nằm trên stack. Điều cần theo dõi là pointer có được trả ra, lưu vào nơi sống lâu hơn hay truyền cho công việc tiếp tục sau khi caller kết thúc hay không. Bài [stack, heap và escape analysis](/vi/notes/go/garbage_collection/) phân tích các đường sống này sâu hơn.
+
 Khi cần điều tra quyết định compiler cho một dự án cụ thể, có thể dùng lệnh sau:
 
 ```sh
@@ -125,6 +148,33 @@ go build -gcflags="-m" ./...
 ```
 
 Đây là lệnh tham khảo để xem chẩn đoán compiler, không phải một kết quả đo đã thực hiện trong bài. Đọc kết quả cùng phiên bản compiler, flags và code thực tế; tối ưu có thể đổi khi chúng đổi. Không cần dùng `unsafe` để can thiệp nhằm làm ví dụ hợp lệ. Trong triển khai Go, stack goroutine có thể di chuyển khi tăng kích thước và pointer của code Go thông thường được cập nhật phù hợp.
+
+### Pointer có thể giữ dữ liệu dùng chung còn reachable
+
+Một pointer còn được giữ sẽ khiến đối tượng đích chưa thể được GC thu hồi. Slice cũng giữ liên kết tới backing array, nên một lát cắt nhỏ vẫn có thể giữ cả mảng lớn:
+
+```go
+message := make([]byte, 1<<20) // 1 MiB
+kind := message[:5]
+message = nil
+fmt.Println(len(kind)) // 5
+```
+
+Sau khi `message` được gán nil, `kind` vẫn dùng backing array ban đầu. Nếu chỉ cần giữ năm byte lâu dài, hãy chép phần cần giữ sang mảng riêng; giới hạn `cap` bằng full slice expression không tách backing array. Đây là lifetime của dữ liệu được giữ tham chiếu, khác với câu hỏi compiler đặt một biến cụ thể trên stack hay heap.
+
+Với slice chứa pointer hoặc struct có field tham chiếu, các phần tử đã bị loại khỏi phần nhìn thấy vẫn có thể giữ đối tượng khác nếu slot trong backing array chưa được xóa. Nếu tự rút ngắn một slice pointer và cần bỏ các tham chiếu ấy, xóa phần đuôi trước rồi mới đổi length:
+
+```go
+type Record struct{ Payload []byte }
+records := make([]*Record, 100)
+keep := 2
+
+clear(records[keep:]) // clear có từ Go 1.21
+records = records[:keep]
+fmt.Println(len(records)) // 2
+```
+
+`clear` đặt phần tử về zero value; object chỉ được thu hồi nếu không còn reference nào khác. Các hàm như `slices.Delete` có quy tắc riêng theo phiên bản Go; từ Go 1.22 chúng xóa phần đuôi đã bỏ. [Bài slice](/vi/notes/go/slices/) giải thích đầy đủ aliasing, capacity và thao tác xóa phần tử.
 
 ## Sửa đối tượng cũ hay thay bằng đối tượng mới?
 
@@ -177,3 +227,8 @@ Go thông thường không có phép cộng địa chỉ `p+1` như pointer arit
 - [Go FAQ: stack or heap](https://go.dev/doc/faq#stack_or_heap) — lifetime và quyết định bố trí bộ nhớ.
 - [Go 1.26 language changes](https://go.dev/doc/go1.26#language) — `new` nhận biểu thức.
 - [sync.Mutex](https://pkg.go.dev/sync#Mutex) — giới hạn sao chép mutex sau khi sử dụng.
+- [Go memory model](https://go.dev/ref/mem) — dữ liệu được nhiều goroutine truy cập đồng thời cần được đồng bộ.
+- [Go Mistakes #25–#26](https://www.manning.com/books/100-go-mistakes-and-how-to-avoid-them), chapter 3, PDF pp.97–104 — append trên slice dùng chung và dữ liệu bị giữ lại qua backing array.
+- [Go Mistakes #42](https://www.manning.com/books/100-go-mistakes-and-how-to-avoid-them), chapter 6, PDF pp.147–149 — chọn value receiver hay pointer receiver.
+- [Go 1.21 release notes](https://go.dev/doc/go1.21#language) — builtin `clear`.
+- [Robust generic functions on slices](https://go.dev/blog/generic-slice-functions) — việc xóa tail để tránh giữ pointer không còn dùng trong `slices` functions từ Go 1.22.

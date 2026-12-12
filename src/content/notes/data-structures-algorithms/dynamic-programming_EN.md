@@ -9,12 +9,12 @@ seriesOrder: 3
 tags: ["dynamic-programming", "memoization", "tabulation", "invariant"]
 description: "Design DP from a recurrence, establish that states retain enough information, and reduce memory."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
-To count ways of climbing 5 stairs using steps of length 1 or 2, we could enumerate every step sequence. But whenever branches reach stair 3, they face the same remaining two-stair problem. Dynamic programming saves and reuses answers to repeated subproblems.
+To count ways of climbing 5 stairs using steps of length 1 or 2, we could enumerate every step sequence. But whenever branches reach stair 3, they face the same remaining two-stair problem. When multiple branches need the same subproblem, these are called **overlapping subproblems**. Dynamic programming saves answers so they can be reused. It organizes a solution around states and dependencies; creating a table alone does not make a DP efficient.
 
-Designing DP starts by stating the question a state answers. Table dimensions come later. An incomplete state incorrectly merges histories with different possible continuations, however quickly the table is computed.
+Designing DP starts by stating the question a state answers. Table dimensions come later. An incomplete state incorrectly merges histories with different possible continuations, however quickly the table is computed. In optimization, the condition that an optimal solution can be assembled from suitable optimal subproblem solutions is often called **optimal substructure**. The state must preserve the conditions that make this combination valid.
 
 ## Count by the final step
 
@@ -40,7 +40,9 @@ Suppose two consecutive steps of length 2 are forbidden. Two routes at stair 4, 
 
 Use `dp[i][last]`, where `last` records whether the final step was 2. A step of length 1 accepts both types at `i-1`; a step of length 2 accepts only the type not ending in 2 at `i-2`. Treat stair 0 as having no preceding step of length 2. The extra dimension retains history that affects the future, without storing the entire route.
 
-For min/max problems, histories sharing a state likewise need identical continuation choices; then only the best history for the objective need be kept. Counting problems must add the numbers of histories rather than discard all but one representative.
+A state must retain every part of the past that can change future choices or scores. Two histories can share a state when they have the same legal continuations and each continuation has the same effect on the future. For optimization, keep only the best solution for a state when a worse solution cannot win after the same continuation. For counting, add the numbers of corresponding histories; do not discard them merely because their states match.
+
+Define a state in a complete sentence, such as “the number of ways to reach stair i” or “the LCS length of the two suffixes starting at i and j.” Then check three things: does the state contain all information that affects the remainder; can its next choices be described from the state alone; and which state gives the original answer? If any answer is unclear, expand or redesign the state before writing loops.
 
 ## Choose when to evaluate a state
 
@@ -50,7 +52,17 @@ Top-down starts with `ways(n)`, recurses through the formula, and caches results
 {"id":"stairs-memo","preset":"normal"}
 ```
 
-Bottom-up chooses an order in which dependencies are available first. Increasing stair indices work because `i-1,i-2<i`. For more complex states, draw edges from a dependency to the state using it: if the graph is a DAG, a topological order gives a valid evaluation order. Adding a memo table to cyclic recursion does not resolve the cycle; execution may revisit a state whose answer is still being computed.
+Bottom-up chooses an order in which dependencies are available first. Increasing stair indices work because `i-1,i-2<i`. For more complex states, draw edges from a dependency to the state using it: if the graph is a DAG, a topological order gives a valid evaluation order. Top-down computes only reached states, but recursion depth can overflow the call stack; bottom-up often computes some unreachable states but avoids recursive calls.
+
+Each dependency must move toward a solved state or decrease a measure with a lower bound. Memoization does not resolve a cycle: if `solve(x)` calls `solve(x)` while `x` is still being computed, there is no answer to return. A state can be expanded to make the relation acyclic. For example, `d[k][v]` can mean the shortest path to `v` using at most `k` edges. Set `d[0][s]=0` and start every other vertex at infinity; then `d[k][v]=min(d[k-1][v], min_{(u,v)∈E}(d[k-1][u]+w(u,v)))`. Every state at layer `k` depends only on layer `k-1`, so increasing `k` is a valid order. This is the dynamic-programming view of Bellman–Ford; [Shortest paths](/en/notes/data-structures-algorithms/shortest-paths/) covers the algorithm and its conditions.
+
+## Count states before guessing the complexity
+
+With `S` states and `C` choices to examine per state, running time is often `O(S·C)`; more exactly, sum the processing cost across states. LCS has `(m+1)(n+1)` states and a constant number of choices per state, so it runs in `O(mn)`. The basic LIS recurrence has `n` states, but each may inspect up to `n` later positions, so it runs in `O(n²)`. A full table usually needs `O(S)` memory, plus storage for `parent` pointers when reconstructing a solution. Table dimensions alone do not determine time or memory; count states, branches, and retained data.
+
+Subset sum shows that the number of states may depend on input values. Let `can[i][t]` ask whether a subset of the first `i` numbers sums to `t`. For `n` numbers and target `T`, the direct method has `O(nT)` states and time. `T` takes about `log₂T` bits to encode, so `O(nT)` is not always polynomial in the input length; it is pseudopolynomial time. This is useful when `T` is moderate, but can be too slow when `T` is very large even if its written representation is short. [Three DP patterns](/en/notes/data-structures-algorithms/dp-classics/) explores subset-sum and knapsack table updates.
+
+For min/max, do not use `0` for every unreached state when `0` is also a valid answer. Represent unreachable states explicitly, for example with `+∞` for minimization or a `reachable` flag; in counting problems, `0` usually means there are no ways. A base case must describe the empty subproblem correctly: `dp[0]=1` for stair counting because there is exactly one way to do nothing, while an empty-subarray maximum may use `0`, depending on the problem's rules.
 
 ## From a recurrence to proof and reconstruction
 
@@ -63,3 +75,7 @@ An optimal value alone may not suffice to output a route or decisions. Store `pa
 **1.** What recurrence allows steps of length 1, 2, or 3? **2.** What if landing on stair 3 is forbidden? **3.** Why is `dp[i]` insufficient when consecutive steps of length 2 are forbidden?
 
 **Explanations:** Sum `dp[i-d]` for `d∈{1,2,3}` with `i-d>=0`, retaining `dp[0]=1`. For a forbidden landing, set `dp[3]=0` and compute later states; a two-stair step may jump over it if only landing is prohibited, whereas a prohibition on crossing it requires different transitions. The consecutive-step rule needs the previous step type, so histories at the same stair cannot yet be merged into one state.
+
+## Sources and further reading
+
+MIT OpenCourseWare, [6.006 — Lecture Notes](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/pages/lecture-notes/): Lecture 15 presents subproblem definitions, recurrences, topological order, bases, the original answer, and time analysis; Lecture 16 uses LCS/LIS to illustrate state expansion; Lecture 17 connects topological order to Bellman–Ford and Floyd–Warshall; Lecture 18 explains subset sum and pseudopolynomial time. Continue with [Three DP patterns](/en/notes/data-structures-algorithms/dp-classics/) for table-order rules in concrete problems.

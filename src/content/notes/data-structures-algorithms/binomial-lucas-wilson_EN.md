@@ -9,7 +9,7 @@ seriesOrder: 5
 tags: ["number-theory", "binomial", "factorial-modulo", "lucas", "wilson"]
 description: "Compute binomial coefficients modulo primes and recognize when ordinary factorial inverses stop working."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Choosing two of seven gives twenty-one, or one modulo five. But a factorial table through seven contains 5!=0 modulo five, which has no inverse. The answer exists; the failed step is replacing integer division with modular division.
@@ -69,20 +69,48 @@ Conversely, composite n has a divisor a with 1<a<n. Then a divides (n−1)!, whi
 
 ## Separate p's exponent from the rest of a factorial
 
-The exponent in n! is `v_p(n!)=⌊n/p⌋+⌊n/p²⌋+...`: multiples of p contribute one, multiples of p² one additional factor, and so on. For 100! and five, twenty plus four gives twenty-four.
+The exponent of p in n! is `v_p(n!)=⌊n/p⌋+⌊n/p²⌋+...`: multiples of p contribute at least one p, multiples of p² contribute one more, and so on. For 100! and five, twenty plus four gives twenty-four.
 
-For C(n,k), subtract the corresponding denominator exponents to find remaining p factors. Separately retain products after removing **all** p factors from each integer, rather than discarding every p-divisible integer entirely. Products of nonzero residue blocks relate to Wilson and underpin p-free factorial and prime-power combination algorithms.
+For C(n,k), subtract the three factorial exponents to find how many p factors remain after cancellation. Specifically, let `e=v_p(n!)−v_p(k!)−v_p((n−k)!)`. Since C(n,k) is an integer, e is nonnegative. If e>0, then C(n,k)≡0 (mod p). If e=0, all p factors cancel and we must retain the products left after removing **every** factor p from each factorial.
 
-This explains the separation without providing a general prime-power routine. A numerator n! containing p does not imply the combination is zero: C(7,2) modulo five is the opening counterexample.
+Call the product left from n! `U_p(n)`: in each integer from 1 through n, divide out p as many times as it occurs, then multiply the remaining values modulo p. For example, `U_5(7)=1·2·3·4·1·6·7≡3 (mod 5)`. The original 3 becomes 1, as does 5; 6 and 7 are reduced modulo 5. We cannot discard p-divisible integers entirely, because their remaining factors still contribute.
+
+Split 1..n into blocks of length p. In every complete block, the nonzero residues are 1..p−1, whose product is `(p−1)!≡−1 (mod p)` by Wilson. The multiples of p, after removing one p, recreate the sequence 1..⌊n/p⌋; the final partial block contributes `(n mod p)!`. Therefore
+
+`U_p(n)≡(−1)^⌊n/p⌋·(n mod p)!·U_p(⌊n/p⌋) (mod p)`.
+
+Set `smallFact[0]=1` and `smallFact[r]=smallFact[r−1]·r mod p` for `1≤r<p`. This table takes O(p) time and memory. Then evaluate the recurrence iteratively, dividing n by p at every step:
+
+```text
+unitFact(n, p):
+    result = 1
+    while n > 0:
+        q = floor(n / p)
+        r = n mod p
+        if q is odd:
+            result = (p - result) mod p
+        result = result * smallFact[r] mod p
+        n = q
+    return result
+```
+
+Once `smallFact` is ready, each `U_p(n)` takes O(log_p n). Computing e also takes O(log_p n), while binary-exponentiation inversion takes O(log p), so each binomial query takes O(log_p n+log p) time and O(p) table memory. Products can still overflow before reduction; large p requires a sufficiently wide type or safe modular multiplication. When e=0, the binomial coefficient is
+
+`C(n,k)≡U_p(n)·[U_p(k)U_p(n−k)]⁻¹ (mod p)`.
+
+The denominator is nonzero modulo p because every p factor was removed, so its inverse exists. Fermat exponentiation can compute one inverse. If e>0, return zero immediately. For `C(7,2)` modulo five, e=1−0−1=0; `U_5(7)=3`, `U_5(2)=2`, and `U_5(5)=4`, so the result is `3·(2·4)⁻¹≡1`, matching `21 mod 5`.
+
+This computes a binomial coefficient modulo a **prime p**; it does not directly extend to `p^b`. For a prime power, the p-free factorial must be computed modulo `p^b` and the exponent tracked up to b; an arbitrary modulus also requires factorization and CRT. A numerator n! containing p does not imply the combination is zero: the opening example already disproves that conclusion.
 
 ## Try it yourself
 
 1. Compute C(6,2) modulo five from base-five digits.
 2. Why does invFact[p] not exist modulo p?
 3. How many factors of five remain in C(10,5) after integer cancellation?
+4. Use p-free factorials to compute C(7,2) modulo five; why can the denominator be inverted?
 
-**Answers:** (1) Choosing (02)₅ from (11)₅ has an insufficient low digit, yielding zero. (2) p! is zero modulo p and not coprime to p. (3) v₅(10!)=2 minus two copies of v₅(5!)=1 leaves zero; C(10,5)=252 is not divisible by five. Separately, v₅(100!)=24.
+**Answers:** (1) Choosing (02)₅ from (11)₅ has an insufficient low digit, yielding zero. (2) p! is zero modulo p and not coprime to p. (3) v₅(10!)=2 minus two copies of v₅(5!)=1 leaves zero; C(10,5)=252 is not divisible by five. Separately, v₅(100!)=24. (4) e=0; `U₅(7)=3`, `U₅(2)=2`, `U₅(5)=4`, so `3·(2·4)⁻¹≡1 (mod 5)`. The denominator is nonzero modulo five because all factors of five were removed.
 
 ## Further reading
 
-[MIT 18.781 — Fermat, Euler, Wilson](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec4/) develops congruences; [VNOI — Lucas](https://wiki.vnoi.info/translate/he/Lucas-theorem) offers implementation practice. Read [inverses and CRT](/en/notes/data-structures-algorithms/modular-inverse-crt/) before combining moduli.
+[MIT 18.781 — Fermat, Euler, Wilson, Lecture 4](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/de23a8d881a615303f6d4fa665669dc9_MIT18_781S12_lec4.pdf) proves Fermat's little theorem, the freshman's dream congruence, and Wilson. [CP-Algorithms — Binomial Coefficients](https://cp-algorithms.com/combinatorics/binomial-coefficients.html) covers prime moduli and Lucas; [Factorial modulo p](https://cp-algorithms.com/algebra/factorial-modulo.html) develops p-free factorials and Legendre's formula. Read [inverses and CRT](/en/notes/data-structures-algorithms/modular-inverse-crt/) before combining moduli.

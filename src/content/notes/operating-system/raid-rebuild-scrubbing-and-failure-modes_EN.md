@@ -3,11 +3,11 @@ title: "RAID Rebuilds, Scrubbing, and Failure Modes"
 category: "Operating System"
 tags: ["operating-system", "raid", "storage"]
 description: "Understand rebuilds after a disk failure and latent sector errors, and why RAID does not replace backups or integrity checks."
-updated: 2026-10-17
+updated: 2026-10-28
 translationKey: "operating-system/raid-rebuild-scrubbing-and-failure-modes"
 ---
 
-RAID uses redundancy to keep service or data available when some devices fail, depending on the RAID level. When a disk is replaced, the system rebuilds data or parity onto the new disk. This reads a large amount of data from the remaining disks, can take a long time, and adds load when the array is already most vulnerable.
+RAID uses redundancy to keep service or data available when some devices fail, depending on the RAID level. An array may have a hot spare ready for the controller to start replacing a failed drive, though activation and replacement policy depend on the implementation. During rebuild, the system reads data or parity from the remaining drives and writes it to the replacement. This can take a long time and add load while the array is at its weakest; a hot spare does not remove the degraded window.
 
 ## Rebuilds and risks
 

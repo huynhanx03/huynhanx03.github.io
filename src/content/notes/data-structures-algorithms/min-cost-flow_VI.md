@@ -8,13 +8,30 @@ series: "DSA nâng cao"
 seriesOrder: 27
 tags: ["graph", "min-cost-flow", "residual-network", "potentials"]
 description: "Kết hợp capacity với cost, dùng cạnh ngược và đường tăng rẻ nhất trong mạng thặng dư."
+sources:
+  - title: "Minimum-Cost Flows — Jeff Erickson, UIUC CS 473 course notes"
+    url: "https://courses.grainger.illinois.edu/cs473/fa2024/notes/G-mincostflow.pdf"
+  - title: "Min-cost flow — VNOI Wiki"
+    url: "https://wiki.vnoi.info/algo/graph-theory/min-cost-flow"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Max-flow hỏi gửi được bao nhiêu hàng. Nếu mỗi tuyến còn có phí trên một đơn vị, ta muốn gửi **đúng F** với tổng phí nhỏ nhất. Gửi rẻ nhưng thiếu hàng chưa đáp ứng bài toán; khi mạng không đủ capacity, thuật toán phải báo bất khả thi hoặc trả riêng lượng đã gửi và trạng thái chưa đủ.
 
 Bài này nối [mạng thặng dư](/vi/notes/data-structures-algorithms/max-flow/) với đường đi ngắn nhất. Để trình bày successive shortest augmenting path rõ ràng, trước hết giả sử capacity và `F` nguyên không âm, chi phí hữu hạn, luồng đầu bằng 0 và **không có chu trình âm** trong mạng thặng dư ban đầu. Mọi cost gốc không âm là một điều kiện đủ dễ kiểm tra cho giả định cuối.
+
+## Trước tiên, xác định đại lượng cần tối ưu
+
+Mỗi cạnh `e` có giới hạn `0≤f(e)≤capacity(e)` và cost cho mỗi đơn vị luồng. Tổng cost là `Σ f(e)·cost(e)`. Ở đỉnh trung gian, lượng vào phải bằng lượng ra. Nếu cần gửi đúng `F` từ `s` đến `t`, tổng luồng rời `s` trừ tổng luồng vào `s` phải bằng `F`; tại `t`, chiều ngược lại cũng bằng `F`.
+
+Ba cách hỏi thường gặp có thể cho ba kết quả khác nhau:
+
+- **Gửi đúng F đơn vị với cost nhỏ nhất:** nếu mạng không gửi đủ `F`, kết quả là không khả thi.
+- **Gửi được nhiều nhất, rồi rẻ nhất:** trước hết tìm giá trị luồng lớn nhất `Fmax`, sau đó tối thiểu hóa cost trong các luồng có đúng giá trị `Fmax`.
+- **Tối thiểu hóa một circulation:** không chỉ có nguồn và đích; các vòng luồng cũng có thể giảm cost mà không đổi lượng hàng giao. Bài này tập trung vào hai dạng nguồn–đích.
+
+Vì thế, lời giải rẻ nhất cho một lượng nhỏ hơn không thay thế được lời giải đủ `F`; còn lời giải nhiều đơn vị nhất chưa chắc rẻ nhất trong các cách gửi cùng lượng.
 
 ## Hủy một đơn vị phải trả lại đúng chi phí của nó
 
@@ -38,6 +55,15 @@ Dijkstra cần trọng số không âm, nên không chạy trực tiếp trên c
 
 Nếu reduced cost không âm trên phần mạng tới được từ nguồn, dùng Dijkstra tìm `dist'`. Sau đó cộng `dist'[v]` vào `h[v]` cho các đỉnh tới được. Bất đẳng thức đường ngắn nhất `dist'[v]<=dist'[u]+w'(u,v)` làm reduced cost mới không âm trên các cạnh liên quan. Các cạnh ngược mới của đường ngắn nhất có reduced cost 0, nên lượt sau vẫn dùng được Dijkstra.
 
+Từ ví dụ trên, sau lượt đầu `h` vẫn là 0 ở mọi đỉnh. Đường thứ hai `s→b→a→t` có cost thật 1 và reduced cost lần lượt `0,0,1`, nên Dijkstra ghi `dist'(s,b,a,t)=(0,0,0,1)`. Cập nhật potential chỉ cho các đỉnh có khoảng cách hữu hạn:
+
+| Đỉnh | `s` | `b` | `a` | `t` |
+| --- | ---: | ---: | ---: | ---: |
+| `dist'` của lượt này | 0 | 0 | 0 | 1 |
+| `h` mới | 0 | 0 | 0 | 1 |
+
+Sau cập nhật, các cạnh trên đường có reduced cost `0,0,0`; cạnh ngược vừa được mở trên `t→a` cũng có reduced cost 0. Vì vậy cost thật của đường vẫn là 1, dù nhãn mà Dijkstra thấy là 0. Tổng quát, phải tính `pathCost=dist'[t]-h[s]+h[t]` **bằng potential cũ trước khi cập nhật**; không cộng `INF` vào potential của đỉnh không tới được.
+
 Với cost gốc không âm, bắt đầu `h=0`. Nếu có cạnh âm nhưng không có chu trình âm, có thể khởi tạo potential bằng khoảng cách Bellman–Ford; muốn potential hợp lệ trên toàn mạng, thêm siêu nguồn nối cost 0 đến mọi đỉnh khi tính bước khởi tạo. Giá đường thật trước khi cập nhật potential là `dist'[t]-h[s]+h[t]`; lưu ý dùng các giá trị `h` cùng thời điểm, tránh trộn trước/sau cập nhật.
 
 ## Tại sao đường tăng rẻ nhất giữ được tối ưu?
@@ -52,12 +78,10 @@ Nếu mạng đầu vào đã có chu trình âm, luồng 0 có thể chưa tố
 
 Lưu cạnh `(to,rev,cap,cost)`, tạo tiến `(c,w)` và ngược `(0,-w)` cùng lúc. Sau Dijkstra lưu cả `parentVertex` lẫn `parentEdgeIndex`: một lượt truy ngược tìm bottleneck, lượt sau cập nhật đúng cặp cạnh. Kiểm tra đích tới được trước; nếu không thì không thể hoàn thành `F` bằng quy trình đang xét.
 
-Mỗi lượt capacity nguyên tăng ít nhất 1 nên tối đa `F` lượt, có thể ít hơn vì đẩy bottleneck lớn. Với cài Dijkstra `O(E log V)`, cận đơn giản `O(FE log V)`, cộng bước khởi tạo Bellman–Ford `O(VE)` nếu dùng. Lazy heap trên multigraph cần tính cận theo số bản ghi, không mặc định `log E=O(log V)`. Tích `delta*pathCost` và tổng phí có thể tràn `int`; cần kiểu và giới hạn phù hợp.
+Mỗi lượt capacity nguyên tăng ít nhất 1 nên tối đa `F` lượt, có thể ít hơn vì đẩy bottleneck lớn. Với heap nhị phân có thao tác giảm khóa, một lượt Dijkstra tốn `O((V+E)log V)`, tổng là `O(F(V+E)log V)`. Nếu phải khởi tạo potential vì có cost âm, Bellman–Ford tốn thêm `O(VE)`. Heap kiểu lazy có thể tạo nhiều bản ghi; trên multigraph cần tính log theo số bản ghi, thay vì mặc định `log E=O(log V)`. Vì cận phụ thuộc vào giá trị số `F`, successive shortest path có thể cần rất nhiều lượt khi `F` lớn dù cách ghi `F` trong input ngắn. Tích `delta*pathCost` và tổng cost cũng có thể tràn `int`; cần kiểu số và giới hạn phù hợp.
 
 **Tự thử:** tại sao cost ngược là -5? Maximum matching có giải assignment rẻ nhất không? Có chu trình âm ban đầu thì potential từ Bellman–Ford luôn tồn tại không?
 
 **Giải thích:** hủy một đơn vị phải hoàn lại 5 phí. Matching nhiều nhất chỉ tối ưu số cặp, còn assignment tối ưu phí cần thêm mục tiêu cost. Chu trình âm làm khoảng cách phù hợp không hữu hạn và không có potential toàn mạng khiến mọi reduced cost không âm; phải xử lý giả định/thuật toán trước, không dùng Dijkstra như thể chỉ có một vài cạnh âm thông thường.
 
-*Đọc thêm: [VNOI — Min-cost flow](https://wiki.vnoi.info/algo/graph-theory/min-cost-flow).*
-
-[Princeton COS 226 — Mincost flow](https://www.cs.princeton.edu/courses/archive/spr03/cs226/lectures/mincost.4up.pdf) — mạng thặng dư và reduced cost.
+*Đọc thêm: [Ghi chú Min-Cost Flows — UIUC CS 473](https://courses.grainger.illinois.edu/cs473/fa2024/notes/G-mincostflow.pdf), §§G.1–G.3; [VNOI — Min-cost flow](https://wiki.vnoi.info/algo/graph-theory/min-cost-flow).*

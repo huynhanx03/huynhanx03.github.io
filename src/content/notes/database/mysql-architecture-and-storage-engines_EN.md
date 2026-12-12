@@ -28,7 +28,7 @@ In MySQL 8.4, the default model still uses one execution thread per client conne
 
 The parser checks syntax and builds an internal representation; the resolver finds objects/columns and checks privileges; the optimizer considers join order, indexes, predicate transformations, and cost estimates; the executor runs iterators/operators and calls the handler API to read or write through a storage engine. A storage engine does not parse SQL or plan the whole query: it receives access requests through the server interface and returns rows/cursors/status. A plan that looks fast can still be slow because of bad estimates, skewed data, cache misses, lock waits, a slow client, or a large result transfer.
 
-This boundary explains why `EXPLAIN` can describe access-path choices but not all endpoint costs. For a slow query, combine the plan with actual rows/loops, engine waits, connection-pool state, and application timing. See the [query-planning lesson](./mysql-query-planning-and-execution_EN.md) for a complete walkthrough.
+This boundary explains why `EXPLAIN` can describe access-path choices but not all endpoint costs. For a slow query, combine the plan with actual rows/loops, engine waits, connection-pool state, and application timing. See the [query-planning lesson](../mysql-query-planning-and-execution/) for a complete walkthrough.
 
 ## Lock granularity is an engine decision
 
@@ -36,13 +36,13 @@ Two clients changing the same data need coordination to avoid overwrites or corr
 
 The MySQL server has some SQL/object-level locks; storage engines control locks tied to records/indexes and transactions. MyISAM mainly uses table-level locking, while InnoDB coordinates record/range locks with MVCC. The same `UPDATE` can therefore have different concurrency, rollback, and crash behavior on different engines. `LOCK TABLES` at the server layer is not a replacement for a transaction or engine-level row lock. MySQL 8.4 recommends avoiding it; to get exclusive write access to selected rows, use a transaction with `SELECT ... FOR UPDATE`. See [InnoDB best practices](https://dev.mysql.com/doc/refman/8.4/en/innodb-best-practices.html).
 
-A deadlock is a cycle in a wait-for graph, not necessarily a server bug. If transaction A holds row 1 and waits for row 2 while transaction B holds row 2 and waits for row 1, neither can proceed. The engine detects the cycle and rolls one side back; the application should retry the whole transaction with bounded/backoff behavior and operations safe to retry. Consistent access order and shorter transactions reduce deadlock likelihood. See [concurrency control](./concurrency-control-mvcc-and-locks) for isolation and locks in depth.
+A deadlock is a cycle in a wait-for graph, not necessarily a server bug. If transaction A holds row 1 and waits for row 2 while transaction B holds row 2 and waits for row 1, neither can proceed. The engine detects the cycle and rolls one side back; the application should retry the whole transaction with bounded/backoff behavior and operations safe to retry. Consistent access order and shorter transactions reduce deadlock likelihood. See [concurrency control](../concurrency-control-mvcc-and-locks/) for isolation and locks in depth.
 
 ## A transaction defines a boundary across statements
 
 A transaction groups changes into one commit/rollback unit. In MySQL 8.4, InnoDB has `autocommit` enabled by default: each successful statement is usually its own transaction. A transfer needs debit and credit inside one `START TRANSACTION ... COMMIT`; if a later step fails, use `ROLLBACK`. This guarantee comes from a transactional engine for the tables it touches; it is not a global promise covering every engine or files outside the database.
 
-Some DDL statements cause an implicit commit under MySQL's rules; do not assume an `ALTER TABLE` can roll back together with earlier DML. Also, “transaction committed” does not mean every replica has applied it, a cache has refreshed, or a message has reached another service. Those boundaries need application-level outbox/CDC, idempotency, and reconciliation. See [ACID](./acid), [MVCC and locks](./concurrency-control-mvcc-and-locks), and [WAL/recovery](./write-ahead-logging-and-recovery) for the deeper mechanisms.
+Some DDL statements cause an implicit commit under MySQL's rules; do not assume an `ALTER TABLE` can roll back together with earlier DML. Also, “transaction committed” does not mean every replica has applied it, a cache has refreshed, or a message has reached another service. Those boundaries need application-level outbox/CDC, idempotency, and reconciliation. See [ACID](../acid/), [MVCC and locks](../concurrency-control-mvcc-and-locks/), and [WAL/recovery](../write-ahead-logging-and-recovery/) for the deeper mechanisms.
 
 ## InnoDB is the important default
 
@@ -110,49 +110,15 @@ Do not choose based on “MyISAM is faster than InnoDB.” Ask whether transacti
 
 Engine conversion can use `ALTER TABLE ... ENGINE=...` (often a copy/rebuild), dump/import, or a new table populated with batched `INSERT ... SELECT`. Batches limit oversized transactions/logs but require a consistent snapshot and a way to catch up concurrent writes without losing changes. Online schema-change tools can reduce downtime but introduce trigger/copy/cutover failure modes. Before cutover, compare row counts/checksums, indexes/constraints, query plans, replication lag, and rollback path; do not assume engine-specific features survive conversion.
 
-### Version context in the book
+## Choose a release and distribution today
 
-The history chapter describes releases 3.23–5.x and a time when 5.6 was still upcoming; it explains why MySQL has a server layer and storage-engine API, not which version to choose today. The development-model section distinguishes development milestones/lab previews from GA: before deployment, use a supported release, check lifecycle, and test the upgrade path. Query cache, engine plugins, file formats, and forks must be checked against the specific MySQL version/distribution; “drop-in compatible” does not guarantee matching replication, backup, data dictionary, or execution behavior.
+Before deployment, specify the MySQL release, edition, storage engine, and topology. Read the manual for that exact server branch for defaults, deprecations, backups, upgrades, and replication. Do not collapse MySQL Community/Enterprise, NDB Cluster, Percona Server, and MariaDB into one product simply because their syntax or ancestry overlaps.
 
-## Read older books against the current version
+Percona Server for MySQL shares many compatibility points with MySQL, but verify every feature the application uses. MariaDB has its own release line and replication rules; check source/replica direction, engines, authentication, SQL behavior, data formats, and backup tools for the exact versions. An operating-system package may also change build options and patches, so record the vendor, repository, package version, and support owner.
 
-*High Performance MySQL* explains the server architecture, engines, and history, but many examples belong to versions older than MySQL 8.4. A prominent example is the **query cache**: older editions describe a cache of query results, but the query cache was removed from newer releases; MySQL 8.4 docs say it has been removed. Do not apply `SQL_CACHE`/`SQL_NO_CACHE` directives from the book to a current server. The [SELECT documentation](https://dev.mysql.com/doc/refman/8.4/en/select.html) states its current status.
+Before changing distributions, make a compatibility matrix for SQL/DDL, collations/character sets, routines, engines, plugins, authentication, GTIDs/topology, backup/restore, monitoring, connectors, and support windows. Test restoring a backup to the target, replay workload, inspect query plans, rehearse failover/rollback, and move a reversible canary. Verify downgrade support before upgrading the data dictionary or file format.
 
-When evaluating a feature, record the MySQL version, engine, edition, and topology. Features such as InnoDB Cluster, NDB, MySQL Enterprise Backup, or MySQL HeatWave may not be available in the same installation package or edition.
-
-## The timeline explains why the server has multiple layers
-
-The book's history helps explain how architectural decisions accumulated. MySQL 3.23 brought MyISAM, full-text search, and replication into widespread use; InnoDB was not always included in standard binaries at the time. 4.0 bundled InnoDB more broadly, added SSL, and improved replica threading; 4.1 expanded SQL, UTF-8 character sets, and prepared statements/binary protocol; 5.0 added views, triggers, stored procedures/functions; 5.1 added partitioning, row-based replication, and plugin APIs; 5.5 made InnoDB the default, expanded Performance Schema, and removed many legacy behaviors. Appendix A continues the story through forks and distributions.
-
-This is a timeline from an older edition, not a current feature chart. In particular, “5.6 coming soon” and “6.0 canceled” only make sense in the book's publication context. When choosing a server release, compare lifecycle, support window, deprecations, bug fixes, upgrade path, and required features in current documentation; do not choose based on historical benchmark or release advice.
-
-## Historical benchmarks teach how to read results, not how to configure
-
-The book measured older MySQL versions with a read-only workload, a 2.5 GB dataset in a 4 GB buffer pool, a machine with multiple CPUs/RAM, and several concurrency levels. Results show that a build can be slower for one thread yet scale better at higher concurrency; added features and code paths can add overhead to a very simple query. The lesson is that performance depends on workload, hardware, cache state, and concurrency.
-
-The transactions/second figures, server model, versions, and conclusions do not represent MySQL 8.4. Treat them as an example of measurement design: warmup, a steady-state window, periodic samples, and a concurrency sweep. To compare current releases, keep data distribution and durability policy constant, use realistic read/write workloads, repeat runs, retain raw time series, and compare p95/p99, errors, resources, and throughput. See the [benchmarking lesson](./mysql-measuring-and-tuning-performance_EN.md).
-
-## Evaluate MySQL distributions and forks
-
-Appendix A describes Percona Server, MariaDB, Drizzle, and Linux-distribution builds as they existed at publication time. These choices are not the same kind of product: **Percona Server** aims to stay close to MySQL while adding instrumentation/features; **MariaDB Server** follows a separate development branch with a growing set of differences; **Drizzle database server** is a fork discussed in the book's historical context, so assess its project status and supportability before treating it as a production option. The name Drizzle is also used by a separate TypeScript ORM project today, so distinguish them. A Linux distribution package may also differ from upstream in build flags, patches, and lifecycle.
-
-### Three development directions in the book's context
-
-In the edition described by the book, Percona Server grew from patches for concrete operational problems. Its three stated goals were **transparency** (more status, instrumentation, and slow-log detail to inspect the server), **performance** (speed, scalability, and latency predictability, with much focus on InnoDB), and **operational flexibility** (removing limits that made operations harder). The book presents it as a compatible replacement with Percona XtraDB standing in for InnoDB at the time; some improvements later appeared upstream or were reimplemented. This is historical context, not a promise of file-format or drop-in compatibility across every current Percona/MySQL release.
-
-MariaDB in that context pursued community development and broader server, optimizer, replication, and storage-engine changes. The book cites Aria for internal temporary tables, XtraDB, SphinxSE, and PBXT; it also describes optimizer work on subqueries/joins, hash joins, dynamic columns, role-based access control, and microsecond timestamps in a particular release. Do not carry that feature list or performance comparison into a current release: MariaDB and MySQL are now separate product lines, so check version-specific compatibility, especially for replication, engines, authentication, SQL behavior, and data formats.
-
-The book calls Drizzle a true fork that is not application-compatible with MySQL because SQL and behavior changed. Its design aimed for a lean server for web workloads, removing legacy behavior and choices; a microkernel architecture placed many features in plugins. Historical examples include a simplified type/character-set set, Protocol Buffers for replication, and benchmarks focused on high concurrency. These details explain the project's direction; they are not a recommendation to install Drizzle today.
-
-Beyond those three names, the book mentions custom builds maintained by large companies, smaller forks, and Linux packages that could contain upstream-divergent patches/builds while retaining the MySQL name. Binary provenance is therefore an operational concern: record the vendor, repository, package version, build options, patch policy, and support owner. A product name alone is not enough to reproduce server behavior.
-
-The appendix's closing selection advice reflects its time: consider Percona Server for closeness to MySQL plus instrumentation/performance, MariaDB for a broader set of community changes, or Drizzle for a minimal core when incompatibility is acceptable. Another practical reason to choose a variant is who controls the source and can fix a bug: a vendor can support its own fork but cannot decide whether a patch enters upstream. Turn that principle into current questions: which feature is required, who owns bug response, what are the SLA/support window, and are upgrade and rollback paths supported?
-
-A similar protocol or the phrase “drop-in replacement” describes one layer of compatibility. It does not prove identical plans, GTIDs, replication, plugins, binary logs, defaults, data dictionaries, backup formats, or upgrade paths. MariaDB’s replication-compatibility matrix depends on versions and source/replica direction. Percona Server now has separate 8.4 documentation and a feature comparison with MySQL; compare each feature you use instead of inferring from shared ancestry.
-
-Before changing distributions, build a compatibility matrix for SQL/DDL, collations/charsets, routines, engines, plugins, authentication, replication topology/GTIDs, backup/restore tools, monitoring agents, connectors, OS packages, and support windows. Test restoring a backup on the target, replaying workload or validating query plans, practicing failover/rollback, and moving a reversible canary before cutover. Confirm downgrade support in particular: once the data dictionary or file format has been upgraded, an older binary may no longer be supported.
-
-Current references: [Percona Server for MySQL 8.4](https://docs.percona.com/percona-server/8.4/), [Percona Server/MySQL feature comparison](https://docs.percona.com/percona-server/8.4/feature-comparison.html), [MariaDB and MySQL compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/mariadb-vs-mysql-compatibility), and [replication compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/replication-compatibility-between-mariadb-and-mysql).
+Current references: [MySQL 8.4 Reference Manual](https://dev.mysql.com/doc/refman/8.4/en/), [Percona Server for MySQL 8.4](https://docs.percona.com/percona-server/8.4/), [Percona Server/MySQL feature comparison](https://docs.percona.com/percona-server/8.4/feature-comparison.html), [MariaDB and MySQL compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/mariadb-vs-mysql-compatibility), and [replication compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/replication-compatibility-between-mariadb-and-mysql).
 
 ## When should another engine be selected?
 
@@ -168,6 +134,6 @@ Database/table names can also depend on the filesystem and `lower_case_table_nam
 
 **Can every MySQL installation be assumed to include NDB?** No. NDB Cluster has separate distributions and requirements.
 
-**Should the query cache be used because the book says repeated queries become faster?** Not on MySQL 8.4; the query cache was removed. Measure an application cache, buffer pool, or current mechanism instead.
+**How can repeated reads cost less in MySQL?** Identify hot data for the InnoDB buffer pool; if results are cached in the application, define keys, TTL, invalidation, and stampede protection.
 
 Reading: *High Performance MySQL*, chapter 1 (PDF pp. 31–64); [connection interfaces](https://dev.mysql.com/doc/refman/8.4/en/connection-interfaces.html), [storage engine architecture](https://dev.mysql.com/doc/refman/8.4/en/pluggable-storage-overview.html), [transaction/commit](https://dev.mysql.com/doc/refman/8.4/en/commit.html), [identifier case sensitivity](https://dev.mysql.com/doc/refman/8.4/en/identifier-case-sensitivity.html), and the storage engine/InnoDB sections of the [MySQL 8.4 Reference Manual](https://dev.mysql.com/doc/refman/8.4/en/).

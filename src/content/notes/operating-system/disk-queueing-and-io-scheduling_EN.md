@@ -2,35 +2,65 @@
 title: "I/O Queues and Storage-Device Scheduling"
 category: "Operating System"
 tags: ["operating-system", "io", "storage"]
-description: "Trace requests from applications through the block layer to devices and understand how queue depth affects latency and throughput."
-updated: 2026-10-16
+description: "Trace requests through multiple queues, understand queue depth, and measure latency together with throughput."
+updated: 2026-10-30
 translationKey: "operating-system/disk-queueing-and-io-scheduling"
 ---
 
-When multiple processes generate I/O, requests pass through the filesystem, block layer, driver, and controller before the device handles them. Each layer may queue, merge, split, or reorder requests. Time spent waiting in a queue can exceed the time the device takes to perform the operation.
+A read or write request does not travel directly from a process to a platter or NAND. It passes through the filesystem, block layer, driver, and controller; each layer may hold, merge, split, or reorder requests. So **I/O latency includes both queueing time and device service time**.
 
-## Queue depth and trade-offs
+## What does queue depth count?
 
-A high queue depth keeps a device busy and can increase throughput, especially for SSDs and NVMe devices that support many parallel requests. However, requests waiting longer in the queue may increase tail latency. A low queue depth reduces waiting but may leave the device idle.
+Queue depth (QD) is the number of requests waiting or being processed within a particular scope. The queues in an application, filesystem, Linux block layer, and device do not necessarily have the same depth. A request may also remain in the application before the kernel sees it.
 
-A scheduler on an HDD may reorder requests to reduce seek time; position-based optimization is less useful for SSDs. Linux offers schedulers and policies suited to device types and workloads; the kernel default varies by device.
+On an HDD, a scheduler may reorder requests to reduce seek time; this often exchanges one process's waiting time for fewer total head movements. On SSD/NVMe, optimizing mechanical position is less useful, but fairness, starvation control, merging, and latency still matter.
 
-## Buffered I/O, direct I/O, and durability
+Linux uses the multi-queue block layer (blk-mq): requests may pass through per-CPU software queues and hardware dispatch queues, depending on the driver. A scheduler can only reorder requests that remain within the queue scope it manages; a controller may process requests concurrently or complete them in a different order from submission. Therefore, submit order does not guarantee completion order.
 
-A buffered write may be acknowledged to a process once data reaches the page cache, before it is stable on storage. Writeback happens later. Direct I/O bypasses some page-cache behavior but has alignment requirements and does not create durability by itself. `fsync`/`fdatasync`, flush/FUA, and controller guarantees determine durable semantics.
+## Raising QD trades throughput against waiting time
 
-## Measure and isolate the bottleneck
+A device may need several concurrent requests to keep NAND channels busy. A low QD can leave the device underfed; a high QD uses more parallelism but creates more requests that must wait. A useful approximation from Little's law is:
 
-`iostat -xz` reports utilization, await, and queue data; `pidstat -d` relates I/O to processes; `iotop` shows per-process activity when permitted. Utilization near 100% does not by itself prove the device is the bottleneck; compare latency, throughput, queue depth, and the application. An SSD can handle multiple queues simultaneously, so interpret `%util` in the context of the device.
+**requests in flight ≈ throughput × average latency**
+
+Suppose one illustrative measurement has an average QD of 8 and 1 ms latency; throughput is about 8,000 IOPS. If another workload raises latency to 8 ms while the device still processes an average of only 8 requests, the rough throughput is only 1,000 IOPS. This is a calculation from assumed measurements, not a prediction for every SSD. QD alone does not tell you whether performance is good; look at throughput, latency, and its tail together.
+
+A long queue often raises p99/p99.9 latency before throughput improves further. For an interactive service, a few requests held for a long time may matter more than average IOPS. For batch work, higher latency may be acceptable if throughput improves enough.
+
+## A Linux I/O scheduler is not a “faster” switch
+
+Depending on the kernel, driver, and device, the available schedulers may include **none**, **mq-deadline**, **bfq**, or **kyber**.
+
+- **none** skips additional scheduling at the block layer; requests may still be queued in the driver and device.
+- **mq-deadline** aims to bound waiting in read/write directions for the cases it manages.
+- **bfq** targets resource sharing by process/group and fairness on supported devices.
+- **kyber** controls latency by request class on systems with that scheduler.
+
+An available scheduler is not necessarily right for every workload. A driver may not expose every option; defaults also differ across devices and kernels. Inspect available choices with cat /sys/block/DEVICE/queue/scheduler; do not change a production setting based only on a short benchmark.
+
+## Measure instead of guessing from utilization
+
+iostat -xz 1 helps inspect throughput, average request size, average queue, and await; pidstat -d relates I/O to processes. Record the I/O type (buffered/direct), block size, read/write mix, QD, filesystem, device, and run duration.
+
+%util near 100% on a sequential HDD may indicate that the device is continuously busy; on a multi-queue NVMe device, it is not simply “100% means capacity is exhausted.” Compare tail latency, throughput, and queue under the same workload. If storage is slow because of dirty-page writeback or a sync barrier, simply raising QD may make waiting worse instead of fixing the cause.
 
 ## Check your understanding
 
-**Is a high queue depth always good?** No; it can increase latency.
+**Is QD 64 always faster than QD 8?** No. It may use more parallelism, but may mostly raise waiting time and tail latency.
 
-**Does a completed `write()` necessarily mean data is on disk?** Not necessarily.
+**Does the none scheduler mean there is no queue?** No. It skips scheduling at one layer; the driver/controller may still queue and process requests.
 
-**Does 100% `%util` on NVMe prove saturation?** Not without queue and latency information.
+**Does NVMe complete requests in submission order?** Do not assume that. Use a request ID/completion to match each result to its original operation.
 
 ## Further reading
 
-RAID adds devices to the I/O path but also introduces parity, write amplification, or a write hole depending on the level.
+- [Disk scheduling algorithms](../disk-scheduling-and-queues/) compares FCFS, SSTF, SCAN, and fairness on HDDs.
+- [SSDs, garbage collection, TRIM, and NVMe queues](../ssd-gc-trim-nvme-queues/) explains queues and flash's internal work.
+- [I/O contracts: buffers, completion, and durability](../io-durability-contracts/) separates completion from durable storage.
+
+## Sources
+
+- [Linux kernel: blk-mq](https://docs.kernel.org/block/blk-mq.html), the block layer's multi-queue path.
+- [Linux kernel: Switching I/O schedulers](https://docs.kernel.org/block/switching-sched.html), runtime choices by device/kernel.
+- [Linux kernel: BFQ](https://docs.kernel.org/block/bfq-iosched.html), scheduler fairness goals and cost.
+

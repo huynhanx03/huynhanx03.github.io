@@ -17,6 +17,29 @@ const errors = [];
 const notes = new Map();
 const slugify = (value) => value.toLowerCase().trim().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 
+function removeFencedCodeBlocks(markdown) {
+  const output = [];
+  let fence = null;
+
+  for (const line of markdown.split(/\r?\n/)) {
+    if (fence) {
+      const closing = line.match(/^ {0,3}(`+|~+)[ \t]*$/);
+      if (closing && closing[1][0] === fence.character && closing[1].length >= fence.length) fence = null;
+      continue;
+    }
+
+    const opening = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (opening) {
+      fence = { character: opening[1][0], length: opening[1].length };
+      continue;
+    }
+
+    output.push(line);
+  }
+
+  return output.join('\n');
+}
+
 for (const file of files) {
   const raw = await readFile(file, 'utf8');
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -38,7 +61,8 @@ for (const file of files) {
   const key = `${translationKey}:${locale}`;
   if (notes.has(key)) errors.push(`${relativePath}: duplicate locale/translationKey`);
   notes.set(key, { slug, translationKey, locale, title, draft: read('draft') === 'true', translationPending: read('translationPending') === 'true' });
-  const h1s = [...raw.replace(match[0], '').matchAll(/^# (?!#)(.+)$/gm)].map((heading) => heading[1].trim());
+  const markdownBody = removeFencedCodeBlocks(raw.replace(match[0], ''));
+  const h1s = [...markdownBody.matchAll(/^# (?!#)(.+)$/gm)].map((heading) => heading[1].trim());
   if (h1s.length > 1) errors.push(`${relativePath}: use frontmatter title and at most one body H1`);
   const headingIds = new Set();
   for (const heading of [...raw.replace(match[0], '').matchAll(/^#{2,6} (.+)$/gm)].map((value) => slugify(value[1]))) {

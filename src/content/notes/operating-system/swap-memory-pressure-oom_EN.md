@@ -2,11 +2,13 @@
 title: "Swap, memory pressure, and the OOM killer"
 category: "Operating System"
 tags: ["operating-system", "memory", "linux"]
-description: "Distinguish virtual memory from swap, monitor memory pressure, and understand how the kernel handles exhausted memory."
+description: "Distinguish pages in RAM from pages in swap, recognize memory pressure, and understand OOM handling."
 sources:
+  - title: "Operating Systems: Three Easy Pieces, Chapter 21: Beyond Physical Memory"
+    url: "https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf"
   - title: "Linux kernel documentation: Control Group v2"
     url: "https://docs.kernel.org/admin-guide/cgroup-v2.html"
-updated: 2026-10-17
+updated: 2026-10-28
 translationKey: "operating-system/swap-memory-pressure-oom"
 ---
 
@@ -15,6 +17,19 @@ Virtual memory does not mean that every process page must always remain in RAM. 
 ## File-backed and anonymous pages
 
 A page from an executable or file mapping can be read from the file again if it has not been modified. Anonymous memory, such as the heap, has no original file; the kernel may write it to swap to free RAM. Shared pages, dirty pages, and other mapping types follow their own rules.
+
+### One process can have pages in both RAM and swap
+
+OSTEP Figure 21.1 is a small snapshot with four RAM frames and eight swap blocks. A process can have some pages resident and others in swap; the process does not move as one indivisible unit:
+
+| Process | Pages in RAM | Pages in swap |
+| --- | --- | --- |
+| P0 | VPN0 → PFN0 | VPN1 → block0; VPN2 → block1 |
+| P1 | VPN2 → PFN1; VPN3 → PFN2 | VPN0 → block3; VPN1 → block4 |
+| P2 | VPN0 → PFN3 | VPN1 → block6 |
+| P3 | No page in these four frames | VPN0 → block5; VPN1 → block7 |
+
+Block2 is free. A PFN is a location in RAM; a block is a location in swap, so the numbers belong to different storage spaces. This is an illustrative snapshot, not a claim that every modern kernel manages every mapping type in exactly this way.
 
 ## Pressure and thrashing
 

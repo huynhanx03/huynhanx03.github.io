@@ -2,7 +2,7 @@
 title: "Distributed Transactions: 2PC, 3PC, and Ways to Reduce Coordination"
 category: "Database"
 description: "Follow a transaction across a coordinator and shards, from blocking commit to Calvin, Spanner, Percolator, and coordination avoidance."
-updated: 2026-10-18
+updated: 2026-11-06
 translationKey: "database/distributed-transaction-protocols"
 ---
 
@@ -10,19 +10,58 @@ A transfer subtracts money from account A on shard 1 and adds it to B on shard 2
 
 Atomic commitment only decides whether a proposed transaction commits or aborts. Cohorts cannot change the transaction or suggest an alternative; they only vote on whether their part can commit. If one cohort votes NO, the whole transaction cannot commit. For atomicity to survive crashes, changes must be recoverable: on abort, prepared data is undone; on commit, every participating partition must recover the same durable result before serving as if the transaction completed.
 
+In this note, a **participant** is a node taking part in the transaction; protocol literature sometimes calls the same role a **cohort**.
+
 ## 2PC: clear, but it can block
 
 The coordinator and each cohort durably log their state. In the first phase, the coordinator sends the transaction; a cohort checks its conditions, records a prepared state, and votes `YES` or `NO`. `YES` promises to retain the change and wait for the final decision; it is not a local commit. If any cohort votes `NO`, the coordinator records `ABORT`; only after every cohort votes `YES` does it durably record `COMMIT` and broadcast the decision.
 
+### Six steps and two decision boundaries
+
+Follow a transfer of 20 units from shard 1 to shard 2. The coordinator first assigns a transaction ID that is unique across the system. The same ID tags the coordinator's state and every participant's records, so a resent message is recognized as belonging to the same transaction.
+
+| Step | What happens | What the state means |
+| --- | --- | --- |
+| 1. Begin | The application starts local work at each participant and attaches the shared transaction ID. | Reads and writes still happen in local transactions; there is not yet a shared decision. |
+| 2. Execute | Each shard reads data and calculates its part of the change. | If something fails before prepare, the coordinator or participant can still cancel local work. |
+| 3. Prepare | The coordinator asks each participant whether it can commit its part. The participant checks constraints/conflicts and durably records the data and recovery information it needs. | If it cannot promise a later commit — for example, because the disk is full or its log cannot be written — it must refuse. It cannot vote `YES` and check later. |
+| 4. Vote | The participant replies `YES` or `NO`. | `YES` promises the node can finish if it receives `COMMIT`; it retains prepared state and cannot unilaterally abort. `YES` does not publish the change as a completed commit. `NO` means the whole transaction cannot commit. |
+| 5. Decide | If every participant votes `YES`, the coordinator durably records `COMMIT`; otherwise it records `ABORT`. | The durable commit record is the **commit point**. After it is written, the coordinator cannot change `COMMIT` to `ABORT`. |
+| 6. Finish | The coordinator sends the final decision to each participant and retries until the transaction is completed. | Each participant applies the same decision, records its local state, and only then releases resources. A node that voted `YES` must still commit after recovery if the shared decision is `COMMIT`. |
+
+Two boundaries are easy to conflate. By voting `YES`, a participant gives up the right to abort on its own, but the coordinator may still choose `ABORT` before the commit point. Once the coordinator durably records `COMMIT`, the global outcome is fixed and every participant must follow it. A single-node transaction combines these moments in one local commit; 2PC has to keep them separate so several nodes can reach the same outcome.
+
 | Failure point | Outcome and reason |
 | --- | --- |
-| A cohort does not answer during prepare | The coordinator cannot collect all YES votes and cannot commit; after its deadline, it can decide to abort instead of letting shards guess. |
-| A cohort crashes after voting YES | On recovery, it must learn the durable decision from the coordinator or another participant; prepared state does not let it infer commit or abort. |
+| The coordinator has not received every YES during prepare | It cannot commit and may record ABORT. A cohort that managed to log prepared but whose YES was lost must still wait for the ABORT decision; a timeout does not let it release the state on its own. |
+| A cohort crashes after voting YES | On recovery, it must learn the durable decision from the coordinator or a participant that can prove it received the final decision; prepared state does not let it infer commit or abort. |
 | Coordinator fails before sending prepare | No cohort has promised to commit; a replacement can restart the decision. |
 | Coordinator fails after a cohort is prepared | The cohort holds locks and waits because it cannot know whether COMMIT was logged. This is blocking. |
-| Coordinator logs COMMIT but fails while notifying participants | Cohorts that received the decision can help others recover from durable logs; COMMIT implies every cohort had voted YES. |
+| Coordinator logs COMMIT but fails while notifying participants | The durable log has fixed the outcome. On recovery, the coordinator reads the log and resends the same `COMMIT`; it cannot switch to `ABORT`. |
+| The coordinator log is lost or corrupted | A prepared participant no longer has a trusted decision to retrieve. The log must be recovered or the case handled manually; guessing can leave shards with different outcomes. |
+
+The trace below focuses on the difficult case: the coordinator recorded its decision, but shard B did not receive it. B does not infer the outcome from a timeout; after restarting, the coordinator reads its log and sends the same decision again.
+
+```mermaid
+sequenceDiagram
+    participant C as Coordinator
+    participant A as Shard A
+    participant B as Shard B
+    C->>A: PREPARE (transaction T)
+    C->>B: PREPARE (transaction T)
+    A->>C: YES (durably prepared, locks held)
+    B->>C: YES (durably prepared, locks held)
+    Note over C: Durably record COMMIT; it cannot change to ABORT now
+    C--xB: COMMIT message is lost when the coordinator crashes
+    Note over B: In doubt; timeout does not prove that it should ABORT
+    Note over C: Coordinator recovers and reads its log
+    C->>B: Resend COMMIT for transaction T
+    B->>C: ACK after applying the decision and releasing locks
+```
 
 A timeout cannot tell a participant whether the coordinator failed before or after logging its decision. Aborting locally after timeout can contradict a durable COMMIT. Replicating the coordinator log or placing 2PC over replica groups can improve recovery, but does not remove prepared state or recovery work.
+
+If the coordinator can recover an intact log, it uses that log as the authority: it resends a recorded decision; under the recovery rule described here, a transaction with no commit record in the log is aborted. This rule is safe only if the log retains the durable state needed for recovery. If the log is lost or corrupted, a lock held by one participant is not enough to infer a safe outcome. For example, if the tail of the log is lost, recovery could treat an already committed transaction as undecided and send ABORT, violating atomicity. An administrator must compare participant states before deciding how to resolve the transaction. Participants could communicate in a different design, but vanilla 2PC does not require them to do so; correctness must not depend on an ad hoc exchange.
 
 ### Trace a transfer across two shards
 
@@ -32,11 +71,50 @@ After receiving both `YES` votes, the coordinator durably records `COMMIT` and s
 
 Track two invariants: every participant must eventually apply the same decision, and a participant that voted `YES` must retain enough log/lock state to apply the final decision after restart. The coordinator's committed decision can reach a participant later; if the application reads each shard independently in the meantime, the distributed isolation layer must decide how to hide or represent the incomplete state. 2PC guarantees atomic commitment; hiding intermediate state from readers depends on the transaction/isolation implementation. These rules make 2PC atomic when the protocol progresses and explain why a prepared transaction can block progress.
 
+### In-doubt state holds locks and can block other work
+
+A participant that voted `YES` cannot expose its change to another transaction as final: it does not yet know whether the coordinator will commit or abort. It therefore keeps the prepared state and the locks needed until it learns the decision. A database commonly holds exclusive locks on rows it modifies to prevent dirty writes; with two-phase locking (2PL) for serializable isolation, it also holds shared locks on data it read. The [concurrency-control note](../concurrency-control-mvcc-and-locks/) explains the lock modes and their trade-offs. 2PC lengthens the time those locks remain held when the coordinator or network is slow.
+
+The impact is concentrated on the locked data. Another transaction that wants to modify the same row has to wait; under some isolation levels, reads can also be blocked. Unrelated work may continue. If the coordinator needs 20 minutes to restart and recover, the affected locks can remain held for 20 minutes. If the decision log cannot be recovered, an orphaned in-doubt transaction may hold locks indefinitely, until a person resolves it.
+
+Manual intervention requires checking every participant to see whether any node has already committed or aborted, then bringing the remaining nodes to a consistent outcome. Some XA implementations provide a **heuristic decision** that lets a participant force its own commit or abort without the coordinator's final decision. This is an emergency escape hatch, not normal recovery: it breaks 2PC's promise and can violate atomicity.
+
+### XA puts the coordinator on the application's path
+
+XA shows how using 2PC across different technologies adds a failure boundary. When every participant runs the same database software, its developers can optimize the protocol for their internal logs and metadata. With participants from different systems, the coordinator must use capabilities they share. XA is a standard API for a coordinator to control prepare, commit, and abort through drivers/client libraries; it is not a network protocol. The application marks which operations belong to the global transaction, the driver sends requests to database participants, and callbacks let the coordinator ask for a vote or issue a decision. The coordinator often runs inside the application process, records the decision in its own log on the application machine, and then calls the driver to notify participants.
+
+If the application process or coordinator machine fails, a database may not have a direct path back to the coordinator. A prepared participant has to wait for the process to restart, the coordinator to read its log, and the driver callback to run again. The coordinator log is therefore durable state that must be protected alongside database logs; replicating only the coordinator may not be enough if the application code cannot restart.
+
+XA also has to use the common capabilities its participants support. Databases do not automatically share all lock or conflict information through the API, so the coordinator cannot assume it can detect deadlocks across different systems or build a global SSI conflict graph. Check the actual isolation each participant provides; the `XA` label describes commit/abort coordination, not an additional distributed isolation level.
+
+When all shards belong to one database, its vendor can integrate atomic commit with internal consensus, replication, and concurrency control. The coordinator can be replicated for failover, shards can retain logs through a node failure, and the transaction manager can detect distributed conflicts that XA cannot see. These mechanisms still require quorums and recovery protocols; they do not make a multi-shard transaction free of latency or failure modes. See [Distributed transactions and consensus](../distributed-transactions-and-consensus/) for a comparison of these boundaries.
+
 ## 3PC: an intermediate state under synchrony assumptions
 
-3PC has three phases: `PROPOSE → PREPARE → COMMIT/ABORT`. During `PROPOSE`, the coordinator sends the transaction and collects votes; a NO vote or a timeout before all votes arrive leads to abort. If every cohort votes YES, the coordinator sends `PREPARE`; each cohort logs its prepared state and acknowledges it. Before the coordinator knows that every cohort reached prepared, a timeout can lead cohorts to abort. After it receives every prepared acknowledgment, the protocol allows progress to commit if the coordinator or a participant fails.
+*Database Internals* names the three phases `PROPOSE → PREPARE → COMMIT`; some texts use the nearly equivalent names `CanCommit? → PreCommit → DoCommit`. The labels differ, but the key idea is the same: the middle phase gives the transaction a state between “the final outcome is still unknown” and “recovery may safely proceed to COMMIT.”
 
-This behavior relies on a synchronous network model: message delays are bounded, and a partition cannot mislead nodes about one another's state through timeouts. In an asynchronous network, one group may receive `PREPARE` and time out to commit while a partitioned group that never received it aborts. The groups then decide differently. 3PC reduces blocking under this narrow failure model, but it is not a general solution to crashes and partitions.
+| State | What the coordinator knows | Timeout or coordinator-failure path in the 3PC model |
+| --- | --- | --- |
+| `PROPOSE` | It is sending the transaction and collecting votes; a NO vote means the transaction cannot commit. | Abort on a NO vote or if the coordinator cannot finish collecting votes within the time bound. |
+| `PREPARE` in progress | The coordinator received all YES votes and asks each cohort to log prepared; only some cohorts may have received the request so far. | If the protocol has not confirmed that every cohort is prepared, a timeout takes the transaction to ABORT in this variant. A cohort that received PREPARE must follow the same recovery outcome rather than decide arbitrarily. |
+| Every cohort is prepared and the coordinator received every ACK | All work is durably prepared; the coordinator has evidence that the protocol passed the intermediate-state barrier. | Under the protocol described in the book, recovery after a coordinator or participant failure proceeds to COMMIT. |
+| `COMMIT` | The final decision has been sent. | Resend COMMIT to a cohort that has not received it; participants apply it and release resources. |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Propose
+    Propose --> Abort: NO vote or timeout
+    Propose --> Preparing: Every cohort votes YES
+    Preparing --> Abort: Not all prepared ACKs arrive before timeout
+    Preparing --> ReadyToCommit: Every cohort is prepared and its ACK reaches coordinator
+    ReadyToCommit --> Commit: Recovery chooses COMMIT under protocol rules
+    Commit --> [*]
+    Abort --> [*]
+```
+
+This is not a rule that “the transaction commits when time runs out.” The outcome depends on the protocol state reached by the participants. The model requires bounded message delays and processing times; messages are assumed not to be lost because of a partition. If that assumption fails, one cohort may enter `PREPARE` and choose COMMIT after a timeout while a partitioned cohort that never received PREPARE chooses ABORT. That is split brain: nodes follow their local timeout branch, but the transaction ends with contradictory outcomes.
+
+Thus, 3PC reduces blocking only in a narrow failure model with synchrony/bounded delays and suitable recovery. It does not replace consensus for recovering a decision after a crash in a general asynchronous network; a timeout alone still cannot distinguish a dead process from a delayed message.
 
 ## Calvin: agree on order before execution
 
@@ -128,4 +206,4 @@ RAMP can also support read-write transactions when the client declares its read 
 
 **Does Spanner use timestamps alone for atomic multi-shard transactions?** No. Timestamps/commit wait work with Paxos replication, locks/concurrency control, and 2PC across shards.
 
-*Database Internals*, chapter 13. The primary research paper is Peter Bailis et al., SIGMOD 2014: [Scalable Atomic Visibility with RAMP Transactions](https://www.bailis.org/papers/ramp-sigmod2014.pdf). These designs are compared to explain mechanisms and assumptions; current product implementations need to be checked against version-specific documentation.
+*Database Internals*, chapter 13; *Designing Data-Intensive Applications*, 2nd edition, chapter 8, PDF pp.347–355 and 357. RAMP's primary paper is Peter Bailis et al., SIGMOD 2014: [Scalable Atomic Visibility with RAMP Transactions](https://www.bailis.org/papers/ramp-sigmod2014.pdf). The papers describe different mechanisms and assumptions; current product implementations need to be checked against version-specific documentation.

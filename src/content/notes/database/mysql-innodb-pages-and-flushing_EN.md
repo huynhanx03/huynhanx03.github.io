@@ -50,10 +50,6 @@ Doublewrite writes a batch of pages to a protected area before writing them to t
 
 MySQL 8.4 still enables doublewrite by default and documents modes such as `DETECT_AND_RECOVER` and `DETECT_ONLY`. Change or disable it only when storage guarantees atomic page writes and crash recovery has been tested on the exact platform; a wrong assumption can turn a crash into corruption. See the [doublewrite buffer documentation](https://dev.mysql.com/doc/refman/8.4/en/innodb-doublewrite-buffer.html) before using any hardware-specific optimization.
 
-### MyISAM is a separate historical path
-
-Chapter 8 also describes MyISAM's `key_buffer_size`, key-cache block size, `delay_key_write`, recovery, and concurrent inserts. The key cache holds indexes only; data pages rely heavily on the OS cache. Delayed key writes can batch writes, but a crash before flushing can corrupt the index. MyISAM lacks InnoDB's transaction/MVCC behavior and uses table-level locking, so do not apply these settings to InnoDB. If the system still has MyISAM, verify backup/recovery, integrity, and permissions before using legacy features.
-
 ## One update, step by step
 
 Suppose we update `orders.status` for `order_id=42`:

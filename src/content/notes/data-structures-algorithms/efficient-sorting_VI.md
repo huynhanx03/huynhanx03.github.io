@@ -9,12 +9,12 @@ seriesOrder: 11
 tags: ["merge-sort", "quicksort", "heapsort", "stability"]
 description: "So sánh chia để trị và heap qua độ phức tạp, bộ nhớ, tính ổn định và đầu vào xấu."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Selection sort tìm minimum mới bằng cách quét lại phần còn lại; số lượt so sánh tăng bậc hai. Muốn sắp dãy lớn, ta cần dùng kết quả của những bước trước để tránh quét lặp như vậy. Merge sort giữ thứ tự của các nửa, quicksort thiết lập quan hệ quanh pivot, còn heapsort giữ một cực trị ở gốc heap.
 
-Ba cách đều thường gắn với O(n log n), nhưng quicksort thông thường có worst-case bậc hai. Cần đọc kèm điều kiện đầu vào, bộ nhớ và độ ổn định thay vì xem tên thuật toán là một cam kết chung.
+Merge sort và heapsort có worst-case O(n log n); quicksort thường nhanh với phân hoạch tốt nhưng bản thông thường có worst-case Θ(n²). Cần đọc kèm điều kiện đầu vào, bộ nhớ và độ ổn định thay vì xem tên thuật toán là một cam kết chung.
 
 ## Cận dưới so sánh nói trong mô hình nào?
 
@@ -68,7 +68,7 @@ Có O(n) lần lấy maximum, mỗi lần O(log n), nên worst-case O(n log n). 
 | Quicksort thông thường | O(n²) | có thể O(n) stack | không |
 | Heapsort sift-down lặp | O(n log n) | O(1) | không |
 
-Trong Go, `slices.Sort` hoặc `slices.SortFunc` phục vụ sắp xếp thông thường; `slices.SortStableFunc` giữ thứ tự giữa các phần tử được comparator coi là bằng. Các API sửa slice đầu vào. Comparator phải thỏa thứ tự nhất quán theo hợp đồng thư viện; không dùng comparator thay đổi tùy lần gọi. Không suy từ bảng cổ điển ra chi tiết triển khai thư viện chỉ vì API có tên Sort.
+Trong Go, `slices.Sort` sắp kiểu có thứ tự tự nhiên; `slices.SortFunc` nhận comparator tùy chỉnh nhưng không bảo đảm ổn định; `slices.SortStableFunc` giữ thứ tự ban đầu giữa các phần tử mà comparator xem là bằng. Các API sửa slice đầu vào. Comparator cần thỏa **strict weak ordering** và cho kết quả nhất quán giữa các lần gọi. Không suy từ bảng thuật toán cổ điển ra chi tiết triển khai thư viện chỉ vì API có tên Sort.
 
 ## Tự kiểm tra
 
@@ -76,4 +76,9 @@ Trong Go, `slices.Sort` hoặc `slices.SortFunc` phục vụ sắp xếp thông 
 
 **Giải thích:** Mất thứ tự ban đầu giữa các bản ghi khóa 4, còn thứ tự số không giảm vẫn có thể đúng. Vùng bằng pivot đã có quan hệ cuối với hai vùng ngoài nên không cần đệ quy nó; một phân hoạch kém có thể xử lý lại cùng khóa qua nhiều mức. Build-heap chỉ bảo đảm quan hệ cha/con và cực trị ở gốc; giữa anh em hay hai cây con chưa có thứ tự toàn cục. Muốn dãy sắp cần tiếp tục các lần lấy cực trị.
 
-Tài liệu API: [package slices](https://pkg.go.dev/slices) mô tả các hàm sắp xếp và hợp đồng comparator; các cận trong bảng thuộc những thuật toán đã giải thích ở bài.
+## Nguồn đọc thêm
+
+- [MIT 6.006, Recitation 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r03/) và [Lecture 3: Sorting](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec3/): merge/insertion/selection, bất biến, ổn định và phân tích so sánh.
+- [MIT 6.006, Lecture 8: Binary Heaps](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec8/): max-heap, heap sort tại chỗ, sift-down và build-heap tuyến tính.
+- [MIT 6.046J, Lecture 6: Randomized Algorithms](https://ocw.mit.edu/courses/6-046j-design-and-analysis-of-algorithms-spring-2015/cb55cb123a557eed0738a1187a452c24_MIT6_046JS15_lec06.pdf): quicksort phân hoạch lệch và cận kỳ vọng khi chọn pivot ngẫu nhiên, trang 3–6.
+- Go [`slices.Sort`](https://pkg.go.dev/slices#Sort), [`slices.SortFunc`](https://pkg.go.dev/slices#SortFunc) và [`slices.SortStableFunc`](https://pkg.go.dev/slices#SortStableFunc): API hiện hành và hợp đồng về comparator/ổn định.

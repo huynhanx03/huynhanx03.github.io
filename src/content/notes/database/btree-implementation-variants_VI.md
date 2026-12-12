@@ -1,155 +1,185 @@
 ---
-title: "B-tree trên đĩa: split, merge và các biến thể"
+title: "B-tree trên đĩa: split, sibling link và các biến thể cập nhật"
 category: "Database"
-description: "Đi sâu separator key, page split/merge, bulk loading và đánh đổi giữa copy-on-write, lazy, FD-tree và Bw-tree."
-updated: 2026-10-17
+description: "Theo dõi split, merge và cách các biến thể B-tree đổi chi phí giữa đường đọc, đường ghi, bộ nhớ và thu hồi page."
+updated: 2026-11-05
 translationKey: "database/btree-implementation-variants"
 ---
 
-B-tree được thiết kế để giảm số lần đọc page: mỗi node chứa nhiều key nên fanout cao và chiều cao thấp. Nhưng mỗi insert có thể làm page đầy, split và truyền separator lên parent; delete có thể tạo page thưa cần merge/redistribute. Trên đĩa, thuật toán phải cân bằng số I/O, write amplification, concurrency và recovery.
+Một B-tree giữ các khóa theo thứ tự trong những page có kích thước hữu hạn. Khi chèn làm một page hết chỗ, cây phải tạo page mới mà vẫn bảo đảm mỗi khóa tìm được ở đúng nơi. Câu chuyện không dừng ở thao tác chia đôi: trong lúc parent chưa biết page mới, reader vẫn phải tìm đúng; khi xóa, các page quá thưa cần được cân bằng; và mọi page cũ chỉ được thu hồi khi không còn reader cần chúng.
 
-## Separator và tìm kiếm
+Ta sẽ theo một ví dụ nhỏ xuyên suốt bài: page lá P đang giữ **[10, 20, 30]**, có page kế tiếp R giữ **[40, 50]**, và ta chèn khóa **25**. Ví dụ dùng cây hướng tới leaf như B+ tree, nơi separator ở internal page định tuyến tới leaf; một số cách trình bày B-tree lưu record ngay ở internal node, nên hình dạng cụ thể sẽ khác nhưng nguyên tắc chia khoảng vẫn vậy.
 
-Internal page giữ separator phân chia khoảng key và child pointer. Tìm key bắt đầu root, binary-search separator, theo child xuống leaf. Range scan tìm leaf đầu tiên rồi đi theo sibling link. Node cao và key dài làm giảm fanout; compression prefix giữa key liền kề tiết kiệm chỗ nhưng tăng CPU decode.
+Trên đĩa, parent thường giữ **page number** hoặc page ID thay vì địa chỉ RAM. Nếu các page nằm trong cùng một file và có kích thước cố định, database có thể định vị page bằng `byte_offset = page_number × page_size`. Đây là cách chuyển số page thành vị trí trong file; một engine vẫn có thể cần thêm lớp ánh xạ nếu page nằm trong tablespace, segment hoặc file khác.
 
-## Split lan truyền
+## Một page chịu trách nhiệm cho khoảng khóa nào?
 
-Khi leaf đầy, engine phân phối key qua hai page, sửa sibling links/high key nếu có, rồi đưa separator mới vào parent. Parent đầy thì split tiếp; có thể lan đến root và tạo level mới. Nếu insert append tăng dần, rightmost page thường là điểm nóng; split 50/50 có thể để nửa page trái đầy và page phải gần trống. Bulk load sắp sort trước rồi xây level theo batch để tận dụng page density tốt hơn.
+Internal page dùng separator để chia các khoảng khóa cho child pages. Trong ví dụ, separator **40** có nghĩa là khóa nhỏ hơn 40 đi về P, còn khóa từ 40 trở lên đi về R. Quy ước chính xác ở biên phải phụ thuộc cách lưu separator và cách xử lý khóa trùng; khi có duplicate, implementation thường cần thêm tie-breaker như row ID để thứ tự vẫn xác định.
 
-Delete có thể redistribute từ sibling hoặc merge. Merge giảm tree height nhưng ghi nhiều page và parent; lazy deletion hoãn cleanup để giảm write. Fragmentation và free-space reuse phụ thuộc engine. Update variable-size key có thể chuyển cell/overflow và split ngoài dự tính.
+Nếu một internal page có N separator thì thường cần N+1 child pointer. Separator tạo ra các ranh giới; các pointer trỏ tới khoảng trước, giữa và sau những ranh giới đó. Một số format lưu child cuối trong header vì phía sau nó không còn separator. Đây là cách bố trí pointer của parent, không phải high key của child.
 
-### Lần theo một split
+Mỗi page là một đơn vị I/O và thường được tìm bằng binary search trên các separator hoặc slot. Page lớn làm fanout tăng, cây có thể thấp hơn và lookup đi qua ít page hơn; đổi lại page có thể phải đọc hoặc giải mã nhiều byte hơn, còn khóa/payload dài làm số entry chứa được giảm. Vì vậy split thường phải chia theo số byte và kích thước cell, không đơn giản cắt đôi số lượng key.
 
-Giả sử để minh họa một leaf giữ tối đa ba key, hiện có `[10, 20, 30]`, và ta insert `25`:
+## Split: làm page mới mà reader vẫn tìm đúng
 
-1. Search từ root tới leaf theo separator, rồi xác nhận page đầy.
-2. Cấp page mới và phân phối bốn key đã sort, ví dụ trái `[10, 20]`, phải `[25, 30]`. Phân phối chính xác tùy split policy và kích thước byte của record.
-3. Sửa sibling link/high key nếu implementation dùng chúng để giữ search đúng trong lúc parent chưa cập nhật.
-4. Đưa separator biểu diễn boundary giữa hai leaf lên parent. Search key `25` phải chọn page phải; range scan đi qua sibling link phải thấy đủ các key theo thứ tự.
-5. Nếu parent cũng đầy, lặp split lên tầng trên. Nếu root split, tạo root mới và tree height tăng một.
+Khi P đầy, ta sắp các khóa sau insert rồi phân phối chúng lên hai page. Với ví dụ này, P có **[10, 20, 25, 30]**; split có thể giữ **[10, 20]** ở page trái và chuyển **[25, 30]** sang page mới Q. Parent cần boundary separator **25** để các tìm kiếm mới đi thẳng tới đúng page. Tùy cây và policy, separator có thể là bản sao của khóa đầu ở page phải hoặc một giá trị phân cách tương đương.
 
-Concurrent reader có thể đang đi theo path cũ khi split xảy ra; latch coupling, sibling links/high keys hoặc versioned page mapping là một phần của correctness. Recovery cũng phải biết split đã hoàn tất đến bước nào nếu crash giữa chừng. Các thiết kế B-link, COW và delta khác nhau ở chi tiết publish thay đổi dù cùng phải giữ ordered search.
+Một split có thể kéo dài qua nhiều tầng:
 
-## Metadata page quyết định navigation
+1. Tìm page lá và xác nhận page không còn đủ chỗ.
+2. Cấp page Q, phân phối cell, slot và khoảng khóa giữa P với Q.
+3. Sửa sibling link và high key nếu định dạng dùng chúng; bảo đảm page mới có thể đọc được trước khi công bố con trỏ trỏ tới nó.
+4. Chèn separator và child pointer vào parent.
+5. Nếu parent cũng đầy, split tiếp ở tầng đó. Nếu root đầy, tạo root mới và cây cao thêm một tầng.
 
-Page header thường giữ page type/level, số cell, ranh giới vùng trống và cờ trạng thái; magic number hoặc version giúp phát hiện page đọc sai loại/format. Checksum phát hiện một số corruption nhưng không tự sửa dữ liệu. Việc diễn giải header là engine-specific, vì vậy không nên sửa byte trực tiếp trong file database.
+Split là thay đổi cấu trúc, nên engine còn phải phối hợp với reader/writer đồng thời và với recovery sau crash. WAL, page latch, versioning hoặc một quy tắc publish khác có thể bảo vệ quá trình này; không có một thứ tự ghi duy nhất dùng được cho mọi engine. Bất biến cần giữ là không có khoảng khóa nào bị mất khỏi cây đang được reader quan sát, và recovery không để page mới hoặc parent pointer ở trạng thái nửa ghi mà không thể giải thích.
 
-Một slotted page có thể giữ cell theo thứ tự insert, còn slot-offset array giữ thứ tự logic theo key. Binary search chạy trên array đã sắp xếp: lấy slot giữa, dereference offset để đọc key, so sánh rồi thu hẹp nửa còn lại. Cách này tránh di chuyển mọi cell khi chèn ở giữa, nhưng mỗi lần compare có thêm indirection và slot array cũng phải cập nhật.
+### Theo dõi reader trong trạng thái half-split
 
-Internal node có N separator nhưng thường N+1 child pointer: pointer cuối cùng không có separator phía sau. Một implementation có thể lưu pointer tận cùng trong header; B-link tree có thể biểu diễn bằng **high key** (upper bound của node) cùng sibling pointer. Nếu search đi vào node cũ sau split và key lớn hơn high key, nó đi sang right sibling. Cơ chế này giúp concurrent split không cần mọi reader lập tức quay lại parent đã cập nhật.
+B-link tree bổ sung high key và sibling link để parent có thể được cập nhật trễ. High key là cận trên page hiện đang phục vụ. Nếu một reader đi theo parent cũ tới P nhưng khóa cần tìm lớn hơn high key của P, reader đi sang sibling bên phải thay vì dừng ở page cũ. Trong khoảng chuyển tiếp đó, Q đã truy cập được qua sibling link dù parent chưa có child pointer trực tiếp tới Q.
 
-### Khi nào dùng rightmost pointer, khi nào dùng high key?
+Trong sơ đồ, separator 40 vẫn còn ở parent giữa chừng. Reader tìm 25 vì thế đi vào P; nó thấy 25 lớn hơn high key 20, rồi theo link sang Q. Sau khi parent nhận separator 25, những reader bắt đầu sau đó có thể đi thẳng tới Q. Sibling link vẫn có ích cho range scan và di chuyển giữa các page.
 
-Một node có `N` separator phải định tuyến tới `N + 1` child. Pointer cuối không được ghép với separator nào, nên implementation phải biểu diễn nó riêng. Một cách là đặt **rightmost pointer** trong page header. Nếu child ngoài cùng bên phải bị split, parent chèn separator cho boundary mới và thay pointer ngoài cùng bằng page mới ở phía phải; mọi child pointer vẫn phải trỏ đúng khoảng key.
+```mermaid
+flowchart LR
+  subgraph before["1. Trước split"]
+    direction TB
+    P1["Parent: separator 40"] -->|"khóa dưới 40"| L1["P: 10, 20, 30 · high key 30"]
+    P1 -->|"khóa từ 40"| R1["R: 40, 50"]
+    L1 -. "sibling" .-> R1
+  end
+  subgraph half["2. Half-split · parent chưa đổi"]
+    direction TB
+    P2["Parent cũ: separator 40"] -->|"khóa dưới 40"| L2["P: 10, 20 · high key 20"]
+    P2 -->|"khóa từ 40"| R2["R: 40, 50"]
+    L2 -. "25 lớn hơn high key · đi phải" .-> Q2["Q: 25, 30 · high key 30"]
+    Q2 -. "sibling" .-> R2
+  end
+  subgraph after["3. Parent đã cập nhật"]
+    direction TB
+    P3["Parent: separator 25, 40"] -->|"khóa dưới 25"| L3["P: 10, 20"]
+    P3 -->|"25 đến dưới 40"| Q3["Q: 25, 30"]
+    P3 -->|"khóa từ 40"| R3["R: 40, 50"]
+    L3 -. "sibling" .-> Q3
+    Q3 -. "sibling" .-> R3
+  end
+```
 
-Một cách khác dùng **high key** làm cận trên của khoảng mà page hiện tại phục vụ, cùng link sang sibling phải. Nếu reader đang đi theo parent cũ và đến page có high key nhỏ hơn key cần tìm, nó đi sang sibling. Nhờ vậy reader có thể hoàn tất lookup trong khi parent đang được cập nhật. Link hai chiều giúp đi ngược khi cần, nhưng split/merge phải sửa cả `next` của page hiện tại lẫn `prev` của sibling kế tiếp; đó là một ghi chéo page và có thể cần latch/lock bổ sung. High key không thay separator ở parent: hai phần này phối hợp để xử lý trạng thái chuyển tiếp của split.
+High key và rightmost child pointer có vai trò khác nhau. Rightmost pointer là cách parent biểu diễn child cuối trong N+1 khoảng của chính nó. High key mô tả cận trên của một page; sibling link cho phép đi tiếp khi reader đã tới page cũ. B-link tree phối hợp high key với sibling link để chịu được parent update trễ. Không phải engine nào cũng dùng B-link tree, và sibling links hai chiều có thể làm split/merge tốn thêm ghi vì phải sửa cả link tiến lẫn link lùi.
 
-## Key/payload lớn và overflow page
+## Merge và rebalance sau khi xóa
 
-Page có kích thước cố định nhưng key/value variable-length. Nếu cho payload lớn chiếm hết page, node có thể hết byte trước khi đạt giới hạn số entry. Một số format giới hạn phần payload inline rồi nối overflow page; chuỗi overflow phải quản lý link, free space và giải phóng khi record bị thay/xóa. Search thường giữ đủ prefix/key material ở page chính để so sánh, còn đọc record lớn phải truy cập overflow chain.
+Xóa key có thể làm page gần rỗng. Nếu để quá nhiều page thưa, cây dùng dung lượng kém và range scan phải chạm nhiều page hơn. Engine có thể lấy một số entry từ sibling đông hơn để page vẫn đủ đầy; nếu hai page gộp vừa một page, có thể merge rồi xóa separator/pointer tương ứng khỏi parent. Nếu parent sau đó quá thưa, việc cân bằng có thể lan lên trên.
 
-Ví dụ một B-tree page 4 KiB có thể giữ hàng chục key ngắn nhưng chỉ vài payload dài. Inline toàn bộ payload sẽ làm fanout rơi, tăng tree height; spill payload giữ navigation node gọn hơn nhưng fetch value tốn thêm I/O. Nếu gần như mọi record đều là blob lớn, object/blob store riêng thường phù hợp hơn là giả định overflow miễn phí.
+Rebalance giúp tăng occupancy và đôi khi giữ cây thấp hơn, nhưng thêm các page cần khóa, ghi và cập nhật separator. B*-tree trì hoãn split bằng cách phân phối entry giữa hai sibling đã gần đầy. Khi cả hai hết chỗ, thuật toán có thể chia dữ liệu của hai page thành ba page, mỗi page xấp xỉ hai phần ba đầy. Đổi lại, split phải quản lý nhiều sibling và separator hơn. Đừng hiểu tỷ lệ occupancy là hằng số cho mọi implementation: payload có độ dài biến thiên và policy cụ thể quyết định kết quả.
 
-## Breadcrumbs, rebalance và fast append
+Một engine cũng có thể dùng lazy deletion hoặc ghost record. Khi đó xóa logic không lập tức gộp page; cleanup diễn ra sau khi không còn reader cần phiên bản cũ. Đó là cách dời chi phí và giảm công việc ngay trên transaction, nhưng page/index có thể lớn hơn cho tới khi maintenance chạy.
 
-Để split leaf rồi cập nhật parent, engine cần đường quay lên. Có thể lưu parent pointer (phải sửa khi parent split/merge) hoặc giữ **breadcrumbs** trong stack lúc đi từ root xuống leaf. Stack ghi các node/child position đã đi qua, rồi được pop để lan split ngược lên. Nếu parent đã thay đổi đồng thời, saved position có thể stale; phải xác minh lại key/range trước khi dùng.
+## Metadata, slot và overflow quyết định cách page được đọc
 
-Trước khi split/merge, engine có thể chuyển một số entry giữa sibling để cải thiện occupancy. B*-tree có thể phân phối hai node đã đầy sang ba node khoảng hai phần ba; đổi lại phải khóa/cập nhật nhiều sibling và separator hơn. Auto-increment key có thể cho **right-most fast path**: nếu insert luôn lớn hơn key hiện tại, engine có thể thao tác trên leaf phải đã cache thay vì tìm lại root. Đây là tối ưu cho workload append, không giúp random key hay update.
+Page header thường chứa loại page, level trong cây, số slot, ranh giới vùng trống, cờ trạng thái và một phần thông tin điều hướng. Binary search không nhất thiết so sánh những cell nằm liên tiếp theo thứ tự vật lý: trong slotted page, cell có thể nằm theo thứ tự chèn còn slot-offset array được sắp theo key. Tìm ở slot giữa, theo offset đọc key, rồi thu hẹp nửa khoảng còn lại. Cách này tránh dời toàn bộ payload mỗi lần chèn giữa page, nhưng slot array và cell offsets vẫn cần được cập nhật.
 
-Với dữ liệu đã sort, bulk load ghi leaf theo page rồi tạo các tầng parent bottom-up; nó có thể xây toàn bộ leaf trước khi dựng parent, tránh split/merge thông thường trong lúc nạp và chỉ cần giữ đường từ leaf đang điền tới root trong RAM. Dữ liệu immutable có thể lấp page đầy hơn vì không cần chừa chỗ cho cập nhật tương lai; cây mutable thường phải giữ khoảng trống để giảm split về sau.
+Với key hoặc payload dài, page có thể hết byte trước khi chạm giới hạn số entry. Một format có thể giữ phần cần để định tuyến trong page chính và nối payload còn lại sang overflow page. Điều đó giúp node điều hướng gọn, nhưng đọc record lớn tốn thêm bước; khi record bị thay hoặc xóa, overflow pages cũng cần được lần theo và thu hồi đúng. Overflow page là một lựa chọn của format cụ thể, không phải bảo đảm chung cho mọi B-tree.
 
-Insert tăng đơn điệu có **fast path** khi khóa mới lớn hơn các khóa ở rightmost leaf và page còn chỗ: engine có thể dùng leaf phải đã cache, bỏ qua việc đọc lại toàn path từ root. Nếu page phải đã đầy và key mới luôn là lớn nhất, một số implementation như quick-balance có thể cấp leaf phải mới thay vì chia đôi page thành hai nửa; page mới ban đầu thưa nhưng các append kế tiếp sẽ lấp nó. Cách này chỉ có lợi khi dữ liệu thật sự append theo thứ tự; insert muộn với key nhỏ hơn cần đường tìm và split thông thường.
+Một cell bị xóa chưa chắc byte của nó lập tức được gom vào một vùng trống liên tục. Có thể còn mảnh trống giữa các cell; tổng free bytes đủ nhưng không có một khoảng liền đủ lớn cho cell mới. Page compaction viết lại các cell còn sống, cập nhật slot/offset rồi thu gọn vùng trống. Khi page rỗng hẳn, engine có thể đưa page ID vào freelist để tái sử dụng. Freelist phải được bảo vệ cùng cơ chế recovery: nếu cùng một page bị cấp cho hai object thì hỏng dữ liệu; nếu page đã bị tái sử dụng nhưng reader cũ vẫn giữ tham chiếu thì việc thu hồi quá sớm cũng không an toàn.
 
-Page compression có tradeoff riêng: nén từng page cho phép đọc/giải nén độc lập, trong khi nén cả file có thể buộc giải nén vùng lớn để tìm một page. Page nén nhỏ hơn block truyền có thể vẫn khiến thiết bị đọc thêm byte cùng block; page trải qua nhiều block có thể cần thêm một lần đọc. Nén tăng mật độ cache/I/O nhưng tiêu thụ CPU và memory cho buffer nén/giải nén. Chọn theo kích thước block, pattern truy cập và số đo trên dữ liệu thật.
+Visibility của transaction/MVCC có thể trì hoãn reclamation. Chỉ sau khi không còn reader cần record cũ, engine mới có thể reclaim cell hoặc page một cách an toàn. Vacuum, compaction hay index rebuild vì thế vừa dọn dung lượng vừa tạo I/O, WAL và contention; chúng có thể làm tail latency tăng nếu chạy cùng workload nặng. Khi theo dõi B-tree, nên nhìn cả page split, page density, garbage/dead records, index size, tốc độ reuse page và latency của maintenance.
 
-## Fragmentation và thu hồi page
+## Khi ghi tăng dần: fast path và bulk load
 
-Một cell bị xóa hoặc bị phiên bản mới che khuất có thể vẫn còn bytes trên page. Miễn là reader/transaction còn quyền nhìn thấy phiên bản đó, engine không thể tùy tiện ghi đè; sau khi không còn reader cần dữ liệu cũ, cell trở thành garbage có thể thu hồi. Mất pointer khỏi slot làm cell không còn reachable trong cây nhưng chưa tự gom các mảnh free lại với nhau. Vì thế tổng free bytes có thể đủ mà không có vùng contiguous đủ lớn cho insert.
+Với khóa tăng đơn điệu, insert thường dồn vào leaf ngoài cùng bên phải. Nếu key mới thực sự lớn hơn các key hiện tại và page phải còn chỗ, engine có thể dùng rightmost leaf đã cache thay vì đọc lại toàn bộ path từ root. PostgreSQL gọi trường hợp phù hợp là fastpath. Đây là tối ưu workload append, không làm insert khóa cũ hoặc update ngẫu nhiên rẻ hơn.
 
-Compaction/vacuum đọc cell còn live, viết lại chúng theo thứ tự logic, cập nhật slot/offset rồi ghi page mới. Page hoàn toàn trống có thể vào **free page list/freelist** để tái sử dụng; metadata freelist phải được ghi bền và phục hồi nhất quán sau crash, nếu không cùng một page có thể bị cấp cho hai record. Rewriting page cũng có thể đổi vị trí vật lý, nên mọi pointer ngoài page phải dùng indirection hoặc được cập nhật theo quy tắc của engine.
+Khi page phải đã đầy nhưng key mới vẫn là lớn nhất, SQLite quickbalance có thể cấp page phải mới thay vì chia page cũ thành hai nửa. Page vừa cấp ban đầu còn thưa, nhưng chuỗi append tiếp theo có thể lấp nó dần. Nếu workload đan xen nhiều key ngẫu nhiên, lợi thế của đường append chuyên biệt giảm đi.
 
-Bảo trì có chi phí: đọc/ghi page, contention, WAL, và có thể ảnh hưởng latency. Theo dõi page split, index size, dead tuples/garbage, free-space reuse và latency rồi chọn cơ chế rebuild/vacuum theo engine. Backup/recovery phải bảo vệ cả metadata/free-list changes để page không bị cấp phát cho hai object sau crash.
+Khi đã có dữ liệu được sort, bulk load có thể ghi leaf theo page rồi dựng parent từ dưới lên. Ta biết các child pointer cần thiết trước khi ghi tầng cao, nên không phải thực hiện từng split/merge như khi insert từng record một. Cách này cũng cần giữ ít state trong RAM hơn là giữ toàn bộ cây. Page của cây immutable có thể được lấp sát hơn vì không cần chừa nhiều chỗ cho update tại chỗ; cây mutable thường cần khoảng trống để giảm split trong tương lai.
 
-## Biến thể theo đường ghi
+## Fragmentation và page compression
 
-**Copy-on-write** ghi node mới thay node cũ rồi đổi root pointer; snapshot đọc root cũ an toàn, nhưng update path ghi lại nhiều node và cần reclaim version cũ. LMDB là ví dụ mmap/COW.
+Fragmentation có thể xuất hiện bên trong page sau insert/update/delete và trên toàn file khi page được di chuyển hoặc bỏ trống. Defragmentation sắp xếp lại cell có ích để tạo khoảng trống liền; vacuum/compaction có thể hợp nhất page hoặc đưa page rỗng vào pool tái sử dụng. Các thao tác này phải cập nhật mọi locator bị ảnh hưởng hoặc dựa vào page ID indirection; con trỏ vật lý cũ không thể tự nhiên trỏ tới nội dung đã chuyển.
 
-**Lazy B-tree** tích lũy thay đổi trong delta/buffer rồi batch apply; giảm random writes nhưng đọc phải reconcile delta và compaction có thể gây spike. WiredTiger dùng update structures khác theo version.
+Nén riêng từng page cho phép đọc một page rồi giải nén nó độc lập. Nén một vùng lớn hay toàn file có thể cần giải nén thêm dữ liệu không thuộc page đang tìm. Kết quả I/O còn phụ thuộc block của thiết bị: page nén nhỏ hơn block vẫn có thể khiến cả block được đọc, còn page trải qua nhiều block có thể cần nhiều lượt I/O. Nén tăng số dữ liệu hữu ích trong cache và storage, nhưng đổi bằng CPU, buffer cho bản nén/giải nén và chi phí cập nhật. Cần đo với dữ liệu và pattern truy cập thật.
 
-**FD-tree** giữ một component nóng nhỏ và nhiều sorted runs; fractional cascading giúp search xuyên các run. Ghi bền tuần tự hơn nhưng read/merge amplification tăng.
+## Separator ngắn và leaf page gần nhau
 
-**Bw-tree** dùng mapping table từ logical page ID sang physical page và delta chain immutable; update qua CAS tránh latch page thông thường. Chain cần consolidate/GC, mapping update contention và crash consistency vẫn phức tạp.
+Separator trong page nội bộ chỉ cần đủ thông tin để phân chia đúng hai khoảng khóa. Nếu thứ tự khóa cho phép, engine có thể lưu một tiền tố ngắn thay vì lặp lại toàn bộ key; nhiều separator gọn hơn giúp page chứa được nhiều child pointer hơn, tăng fanout và có thể giảm chiều cao cây. Việc rút ngắn phải giữ nguyên thứ tự so sánh và ranh giới giữa hai khoảng, kể cả khi có collation hoặc key trùng; đây là quyết định của định dạng và engine, không phải phép cắt chuỗi tùy ý.
 
-**Cache-oblivious tree** dùng layout đệ quy như van Emde Boas để hoạt động tốt qua nhiều block size mà không biết page size trước; triển khai/updates phức tạp hơn B-tree chuẩn.
+Một số implementation cũng cố đặt các leaf page liền nhau theo thứ tự khóa trên đĩa để range scan cần ít lần nhảy vị trí hơn. Khi cây lớn dần, split, merge và cập nhật làm thứ tự vật lý này khó duy trì. Sibling link giúp reader đi qua các leaf theo thứ tự mà không quay lại parent, nhưng **không đồng nghĩa** hai page kề nhau về logic cũng nằm cạnh nhau trên đĩa. Vì vậy, sibling link bảo đảm đường duyệt theo key; còn lợi ích giảm seek từ vị trí vật lý phụ thuộc layout và maintenance.
 
-## Ba trục để đọc một storage engine
+## Ba câu hỏi để phân loại storage structure
 
-Phần đầu của *Database Internals* dùng ba câu hỏi để so sánh cấu trúc lưu trữ: **buffering** trì hoãn hoặc gom các lần ghi ở đâu; **immutability** có ghi đè dữ liệu cũ hay tạo phiên bản/file mới; và **ordering** có giữ key theo thứ tự để tìm range hay không. Đây là các trục độc lập, không phải ba loại engine loại trừ nhau.
+Một B-tree variant không chỉ khác ở tên hay thuật toán cân bằng. *Database Internals* gợi ý so sánh storage structure theo ba chiều độc lập:
 
-Buffering giảm write amplification trước mắt vì nhiều thay đổi được gộp, nhưng có thể đẩy công việc sang flush/compaction. Immutability giúp reader tiếp tục đọc phiên bản ổn định và thường cho phép page đầy hơn, nhưng cần dọn bản cũ và có thể tạo deferred write amplification. Không giữ thứ tự giúp append đơn giản, như Bitcask; giữ thứ tự hỗ trợ range scan nhưng cần sắp xếp/merge, như LSM. COW là một ngoại lệ hữu ích: nó tạo page immutable mới nhưng copy và sắp lại path để vẫn duy trì thứ tự B-tree.
+| Chiều | Câu hỏi cần đặt | Điều nó thường làm thay đổi |
+| --- | --- | --- |
+| Buffering | Update được gom ở memory hoặc buffer nào trước khi ghi xuống tầng dưới? | Giảm nhiều lần ghi nhỏ, nhưng read phải kết hợp buffer và flush/merge cần làm sau |
+| Mutability | Update sửa page tại chỗ hay ghi phiên bản/page mới? | Ảnh hưởng đồng bộ reader/writer, page cũ cần giữ bao lâu và cách reclaim |
+| Ordering | Record có nằm theo thứ tự key trong các page/file không? | Có thể range-scan ra sao và đường ghi phải sort/merge thế nào |
 
-Khi chọn thiết kế, hãy đánh dấu cả ba trục rồi hỏi workload chấp nhận trả chi phí ở đâu: đường ghi foreground, đường đọc, dung lượng tạm hay maintenance. Cách nhìn này giải thích được nhiều thiết kế mới bằng cách kết hợp các ý đã biết thay vì học mỗi tên như một cấu trúc hoàn toàn riêng.
+Ba chiều này không phải ba nhóm loại trừ nhau. Một cây có thể buffer update nhưng vẫn sửa page tại chỗ; một cấu trúc immutable vẫn có thể giữ thứ tự key. COW là ví dụ tạo page mới bất biến nhưng copy path theo thứ tự để giữ B-tree. Buffering có thể gom nhiều update cùng page, nhưng phần ghi được dời đi vẫn phải reconcile; immutable runs có thể cần merge nhiều tầng. Ordering giúp range scan nhưng khiến write path phải giữ hoặc khôi phục thứ tự. Dùng ba câu hỏi này để tìm nơi chi phí được trả, thay vì kết luận một biến thể “nhanh hơn” chỉ từ tên.
 
-## Mỗi biến thể đổi một loại công việc nào?
+## COW: copy path rồi công bố root mới
 
-### Copy-on-write: công bố root mới
+Copy-on-write không sửa các page mà reader cũ đang dùng. Khi một key thay đổi, writer tạo bản mới của leaf rồi tạo bản mới cho từng ancestor trên đường lên root; các nhánh không đổi có thể được dùng lại. Reader cũ tiếp tục đi từ root cũ, còn reader mới thấy root mới sau khi writer công bố nó. Đổi lại, mỗi update có thể ghi nhiều page theo chiều cao cây và hai phiên bản tạm thời cùng chiếm chỗ.
 
-Khi sửa một leaf, COW copy leaf đó và copy từng ancestor trên đường về root; các nhánh không đổi được dùng lại. Writer tạo một cây mới song song cây cũ rồi atomically publish root mới. Reader đã bắt đầu có thể tiếp tục đi trên root cũ mà không thấy page sửa dở; reader mới dùng root mới. Khi reader cũ kết thúc, page chỉ thuộc phiên bản cũ mới có thể được reclaim.
+“Đổi root” phải an toàn cả khi có crash. Root mới không thể trỏ tới page chưa được ghi bền; bản root phải được publish atomically hoặc có recovery protocol đủ để chọn root cũ hay root mới sau restart. COW tự nó không làm cho mọi lần ghi bền vững hoặc mọi filesystem hỗ trợ atomic root update. Khi reader của root cũ đã kết thúc, những page chỉ thuộc phiên bản cũ mới được reclaim.
 
-Ví dụ cập nhật một key trong cây cao 4 tầng thường tạo ít nhất các page dọc path đó, thay vì ghi đè page mà reader đang dùng. Đổi lại có page duplication tạm thời, write amplification theo chiều cao cây và cần theo dõi reader/version để không thu hồi page quá sớm. LMDB là ví dụ memory-mapped COW; append-style design không cần sibling links nên range scan có thể phải quay lên parent để tìm leaf kế tiếp. COW đơn giản hóa reader synchronization, nhưng không có nghĩa nhiều writer cùng publish độc lập mà không phối hợp.
+> Trong mô tả LMDB ở *Database Internals*, dữ liệu được truy cập trực tiếp qua memory map; writer copy branch pages trên đường root-to-leaf; reader cũ tiếp tục dùng phiên bản cũ. Thiết kế trong sách không dùng page cache, WAL, checkpoint hay compaction theo cách thông thường. Vì LMDB không dựa vào sibling pointer cho scan, range scan có thể phải quay lên parent để tìm leaf tiếp theo. Đây là mô tả của thiết kế cụ thể, không nên gán các đặc tính đó cho mọi COW tree.
 
-Trong mô tả của *Database Internals*, LMDB truy cập trực tiếp dữ liệu qua memory map, copy branch page trên root-to-leaf path và giữ root hiện tại cùng root transaction đang xây. Reader cũ tiếp tục dùng version cũ; page cũ chỉ tái sử dụng sau khi reader tham chiếu nó kết thúc. Đây là thiết kế cụ thể của LMDB, không suy ra mọi COW engine đều bỏ page cache, WAL hay checkpoint.
+## Buffered tree và FD-tree: gom nhiều update
 
-### Cập nhật node được biểu diễn thế nào trong memory?
+Một node trong memory có thể được thao tác trực tiếp trên bytes của page, materialize thành object/native struct rồi serialize khi flush, hoặc truy cập qua wrapper thao tác lên backing buffer. Object trung gian có thể làm logic dễ tổ chức hơn nhưng tăng RAM vì bytes và object cùng tồn tại. Direct buffer giảm bản sao nhưng đòi hỏi quản lý layout, lifetime và truy cập đồng thời cẩn thận. File image, cached page và representation trong memory có thể có lifecycle riêng; đó là nền để buffer update rồi reconcile sau.
 
-Engine có thể thao tác trực tiếp trên bytes của page đã cache/mmap; materialize page thành object/native struct rồi serialize khi flush; hoặc dùng wrapper thay đổi backing buffer ngay khi gọi method. Object representation dễ viết logic nhưng giữ đồng thời bytes và object tốn RAM; direct buffer tiết kiệm bản sao nhưng cần kiểm soát alignment, lifetime và concurrent access. Giữ file image, cached page và in-memory representation thành các lifecycle riêng còn cho phép gom update rồi reconcile sau.
+### Lazy B-tree và LA-Tree
 
-### Lazy B-tree: buffer rồi reconcile
+Lazy B-tree giữ các update trong buffer thay vì ghi lại page ngay sau từng thay đổi. Trong mô hình WiredTiger được sách mô tả, read kết hợp base page với update buffer để thấy trạng thái mới; khi flush, reconciliation gộp update thành page image mới và có thể split nếu kết quả quá lớn. Background work có thể xử lý một phần split/merge, nhờ vậy request foreground không nhất thiết làm toàn bộ structural work ngay tại thời điểm đó. Chi phí được dời sang read/reconciliation và flush; buffer cũng chiếm RAM.
 
-Một cách tránh cập nhật page ngay là materialize page thành cấu trúc memory riêng và giữ delta trong update buffer. Trong thiết kế kiểu WiredTiger được sách mô tả, read kết hợp base page với update buffer để thấy version mới; khi flush, reconciliation gộp thay đổi vào page image, có thể split nếu kết quả quá lớn. Background thread làm phần structural work, giảm việc foreground request phải ghi từng page ngay.
+LA-Tree gắn buffer với subtree. Update vào buffer gần root; khi đầy, một batch được đẩy xuống buffer tầng kế tiếp rồi cuối cùng áp dụng ở leaf. Gộp nhiều thay đổi nhắm tới các node khác nhau giúp giảm ghi ngẫu nhiên và số lần cập nhật cấu trúc. Đổi lại, lookup phải tính đến buffer trên đường đi hoặc kết hợp trạng thái từ nhiều tầng, và flush có thể tạo ra đợt việc nền lớn. Hai cách buffer không loại bỏ công việc: chúng thay đổi nơi gom update và lúc reconcile.
 
-LA-Tree mở rộng ý tưởng bằng buffer theo subtree: insert vào buffer gần root; buffer đầy thì batch changes xuống tầng thấp hơn; khi chạm leaf, áp dụng nhiều thay đổi cùng lúc. Batch giảm I/O ngẫu nhiên và split lặp, nhưng lookup phải xét buffer trên đường đi hoặc merge state, và flush tạo đợt công việc nền. Vì vậy cần đo read amplification và flush latency cùng write throughput.
+### FD-tree: mutable head và immutable sorted runs
 
-### FD-tree: head tree cộng sorted runs
+FD-tree giữ một head B-tree nhỏ có thể sửa tại chỗ cùng nhiều sorted run bất biến. Khi head đầy, dữ liệu được chuyển thành run; merge/cascade tạo các tầng có kích thước tăng theo hệ số được chọn, để số run không tăng vô hạn. Đường ghi hạn chế các random updates trên toàn cây, nhưng một key có thể cần tìm trong nhiều run và compaction phải đọc/ghi lại run.
 
-FD-tree giữ một mutable head B-tree nhỏ và các run immutable đã sort. Khi head đầy, records chuyển thành run; merge theo tầng kích thước tăng dần để giới hạn số run. Delete được ghi bằng tombstone để che item cũ ở các run dưới, và tombstone chỉ bỏ được khi compaction chắc chắn đã đi qua mọi bản bị che.
+Fractional cascading dùng bridge/fence giữa các mảng đã sort. Reader binary-search tầng trên; bridge đưa search ở tầng kế tiếp tới một vùng gần key cần tìm, thay vì bắt đầu lại trên toàn mảng. Để khoảng cách giữa bridge không quá lớn, một số phần tử tầng dưới được lấy mẫu và đưa lên tầng trên kèm con trỏ tới bản tương ứng ở dưới. Bridge tiết kiệm lượt tìm lặp nhưng tốn chỗ và cần dựng lại khi merge.
 
-Tìm kiếm qua nhiều run có thể tốn binary search ở mỗi tầng. Fractional cascading thêm bridge/fence: sau search ở tầng trên, con trỏ dẫn tới vùng gần đúng ở tầng kế, giảm search lại từ đầu. Bridge tốn space và phải được tạo lại khi merge. Hệ thống đổi random page update thành append/merge tuần tự, nhưng trả bằng read/space amplification và công việc compaction—cùng nhóm đánh đổi với LSM.
+Delete trong run thường cần tombstone để che bản cũ ở tầng thấp. Không thể bỏ tombstone chỉ vì đã thấy một bản ghi mới hơn; phải biết quá trình cascade/compaction đã đi qua mọi bản sao mà tombstone cần che. Khi tombstone tới tầng thấp nhất và không còn bản cũ nào có thể bị che, nó mới có thể được loại bỏ an toàn. Đây là cùng kiểu bài toán liveness mà log-structured index cũng phải giải.
 
-Hãy hình dung các tầng là những mảng đã sort. Tìm key trong mảng trên bằng binary search; tại vị trí gần key, bridge đưa ta xuống một khoảng nhỏ ở mảng kế tiếp. Mảng thấp hơn không cần binary search lại từ đầu, và khoảng cách giữa các bridge được khống chế bằng cách lấy mẫu phần tử từ tầng dưới đưa lên tầng trên. Ví dụ trong các dãy `[12, 24, 25, 30, 32, 34, 39]` và `[16, 22, 25, 26, 28, 30, 35]`, khi tìm `28`, lần tìm ở tầng đầu xác định đoạn quanh `25–30`; bridge giúp bắt đầu lần tìm tiếp theo gần vùng tương ứng. Đổi lại, các phần tử cầu và con trỏ chiếm chỗ, đồng thời phải được dựng lại khi run merge.
+## Bw-tree: immutable delta và mapping table
 
-### Bw-tree: delta chain và mapping table
+Bw-tree giữ base node và các delta node bất biến. Mỗi update tạo delta mới; logical page ID được tra qua mapping table trong memory để tìm base/chain mới nhất. Writer dùng compare-and-swap (CAS) thay mapping entry. Nếu hai writer cùng dựa trên pointer cũ, một CAS thắng; writer còn lại phải đọc lại trạng thái và thử lại. Reader dựng logical node bằng cách áp dụng delta từ mới về base.
 
-Bw-tree giữ base node bất biến và mỗi update thêm delta node mới vào đầu chain. Logical page ID đi qua mapping table in-memory để resolve tới physical base/delta mới nhất. Writer tạo delta rồi dùng compare-and-swap để thay mapping pointer; nếu hai writer cùng kỳ vọng pointer cũ, chỉ một CAS thành công, writer kia đọc lại và thử lại. Reader dựng trạng thái node bằng cách áp dụng delta từ mới tới base.
+Mapping table cho phép đổi địa chỉ vật lý của node mà không phải sửa ngay mọi parent pointer. Nhưng delta chain dài làm read phải replay nhiều thay đổi, nên engine cần consolidate chain thành base mới. Sau khi mapping trỏ tới base mới, page/delta cũ vẫn chưa chắc reclaim được: một reader đang chạy có thể còn giữ pointer. Epoch-based reclamation chờ tới khi không còn reader thuộc epoch cũ mới tái sử dụng vùng nhớ/page.
 
-Khi chain dài, consolidate thành base mới rồi cập nhật mapping. Split có thể công bố sibling bằng split delta trước khi parent cập nhật; reader đi ngang nhờ link đó để không bỏ sót key. Merge cũng cần giai đoạn công bố nội dung hợp nhất rồi sửa parent. Page cũ không được giải phóng ngay vì reader lock-free có thể còn giữ pointer; epoch-based reclamation chờ mọi reader của epoch cũ kết thúc. “Lock-free” ở node update không xóa nhu cầu xử lý contention, retry, structural modification hay garbage collection.
+Split vẫn là structural modification operation (SMO) gồm nhiều bước. Engine trước hết hợp nhất nội dung delta để biết node hiện tại, tạo page sibling mới, công bố split delta chứa separator và sibling link; sau đó mới thêm child pointer vào parent. Trong khoảng này, reader gặp half-split thì đi ngang qua sibling link. Merge cũng phải làm cho dữ liệu node phải truy cập được qua node trái trước khi bỏ child pointer bên phải khỏi parent. Bw-tree dùng các delta như abort marker để ngăn SMO cạnh tranh cùng sửa parent; đây là phối hợp bằng trạng thái bất biến và CAS, không phải toàn bộ merge/split gói trong một CAS.
 
-Structural modification operation (SMO) vẫn cần nhiều bước. Khi split, engine hợp nhất delta để biết nội dung hiện tại, tạo sibling mới, thêm split delta chứa separator/link vào node cũ, rồi mới cài child pointer vào parent. Trong khoảng giữa hai bước cuối, reader có thể gặp trạng thái half-split và đi theo sibling link. Merge gắn nội dung node phải vào node trái trước rồi mới xóa liên kết tới node phải ở parent. Các thread có thể gặp SMO chưa xong và cùng giúp hoàn tất; abort delta trên parent tuần tự hóa những lần split/merge cạnh tranh. Đây là phối hợp qua trạng thái bất biến và CAS, không có nghĩa mọi structural change là một CAS duy nhất.
+Sách gọi cách cập nhật node này là lock-free/latch-free vì writer phối hợp qua CAS thay vì giữ latch độc quyền trên page. Từ đó không suy ra mọi request chắc chắn hoàn tất ngay: contention có thể khiến CAS thất bại và phải retry; SMO, consolidation và garbage collection vẫn tồn tại. Từ “lock-free” mô tả cơ chế đồng bộ cụ thể, không có nghĩa hệ thống không có điểm tranh chấp hay không có maintenance.
 
-### Cache-oblivious: layout qua nhiều tầng cache
+## Cache-oblivious B-tree: nghĩ theo nhiều tầng bộ nhớ
 
-Cache-aware B-tree chọn node/page size theo một transfer unit; cache-oblivious layout cố hoạt động tốt mà không hard-code block/cache-line size. van Emde Boas layout đặt subtree liên quan vào đoạn liên tục đệ quy; cấu trúc dynamic có thể dùng packed array với gap phân bố theo density threshold. Insert cần dời phần tử để tạo gap; khi density quá cao/thấp, rebuild vùng. Đây là ý tưởng cho locality đa tầng, nhưng update/relocation và triển khai thực tế phức tạp, không mặc định là lựa chọn production.
+B-tree truyền thống thường chọn page/node size dựa theo một đơn vị truyền dữ liệu cụ thể. Cache-oblivious structure đặt mục tiêu có chi phí block transfer tốt qua nhiều tầng của memory hierarchy mà thuật toán không cần biết trước kích thước từng cache line, filesystem block hay disk page. Đây là kết quả theo mô hình lý thuyết; nó không khiến mọi lần truy cập thực tế tự động tối ưu.
 
-## So sánh theo nơi trả chi phí
+Thiết kế trong sách ghép cây tĩnh có layout van Emde Boas với packed array động. Layout van Emde Boas đặt các subtree liên quan gần nhau trong vùng liên tục bằng cách chia đệ quy theo chiều cao cây. Packed array chừa gap theo density threshold để insert có thể chen vào; nếu một vùng quá dày hoặc quá thưa, phải dời phần tử và rebuild vùng, đồng thời cập nhật index trỏ tới chúng. Cách này nhắm tới locality qua nhiều tầng cache, nhưng relocation và update phức tạp. Sách cũng ghi nhận nhận xét về việc ít implementation phi học thuật ở thời điểm xuất bản; không nên biến quan sát lịch sử đó thành kết luận về thị trường hiện nay.
 
-| Thiết kế | Ghi trả chi phí ở đâu? | Đọc trả chi phí ở đâu? | Dọn dẹp |
+## So sánh nơi mỗi biến thể trả chi phí
+
+| Thiết kế | Đường ghi | Đường đọc | Maintenance và thu hồi |
 | --- | --- | --- | --- |
-| COW | Copy path và giữ version cũ tạm thời | Reader chọn root version | Reclaim khi không còn reader cũ |
-| Lazy buffers | Batch flush/reconcile nền | Merge base với delta buffers | Reconcile, split/merge |
-| FD-tree | Append run rồi compaction nhiều tầng | Tìm nhiều run, bridge giúp giảm tìm lại | Merge tombstone và run |
-| Bw-tree | Append delta và CAS mapping | Replay delta chain | Consolidate, epoch GC |
-| Cache-oblivious | Relocate/rebuild vùng khi density lệch | Locality theo layout đệ quy | Rebuild packed region |
+| B-tree sửa tại chỗ | Split/rebalance có thể ghi page và parent | Tìm theo separator; range scan theo leaf/link | Vacuum, compaction, page reuse |
+| COW B-tree | Copy path và publish root | Reader chọn một root version; scan có thể cần đi lên parent | Giữ page cũ tới khi reader xong |
+| Lazy/LA-Tree | Gom update rồi batch flush/reconcile | Kết hợp base với buffer trên node/subtree | Flush, reconcile, split/merge |
+| FD-tree | Ghi head nhỏ rồi cascade/merge runs | Tìm qua head và nhiều run; bridge rút ngắn search lặp | Merge run và xóa tombstone an toàn |
+| Bw-tree | Ghi delta, CAS mapping, retry khi cạnh tranh | Replay delta chain | Consolidate, xử lý SMO, epoch-based reclamation |
+| Cache-oblivious | Có thể phải dời phần tử/rebuild vùng | Tận dụng layout qua nhiều tầng block/cache | Duy trì density và cập nhật index |
 
-Không thiết kế nào bỏ được công việc; chúng chỉ dời công việc giữa foreground write, read path và maintenance. Chọn theo độ lệch read/write, latency tail, concurrency, memory, crash recovery và giới hạn space amplification.
-
-Không có biến thể thắng mọi workload. COW hợp snapshot/read concurrency, lazy/delta phù hợp append-heavy hoặc write buffering, B-tree chuẩn có access predictability. Đánh giá cả p99, storage amplification, recovery, range scans và compaction.
-
-*Database Internals*, ch. 2, 4 và 6, phân tích B-tree cơ bản, page split/merge và variants (LMDB, WiredTiger, FD-tree, Bw-tree, cache-oblivious). Xem thêm note [B-tree index và maintenance](./btree-indexes-and-maintenance).
+Không có biến thể nào xóa hết chi phí. Một thiết kế có thể giảm ghi ngẫu nhiên nhưng tăng lượt đọc hoặc compaction; immutable pages giúp reader dùng version ổn định nhưng cần reclaim page cũ; range order giúp scan nhưng đòi write path giữ thứ tự. Khi chọn, hãy xét tỷ lệ đọc/ghi, range scan, tail latency, RAM, concurrency, crash recovery và giới hạn dung lượng. Đo workload thật thay vì suy ra tốc độ chỉ từ tên cấu trúc.
 
 ## Tự kiểm tra
 
-**Vì sao separator được đẩy lên parent khi leaf split?** Nó tạo ranh giới để search chọn đúng child.
+**Parent chưa có separator mới nhưng reader tìm 25 được bằng cách nào?** Reader đi theo parent cũ tới P, so 25 với high key 20, rồi theo sibling link sang Q. Khi parent đã có separator 25, lookup mới có thể đi thẳng vào Q.
 
-**COW update có ghi đúng một page không?** Thường ghi các node trên root-to-leaf path rồi đổi root.
+**High key có giống rightmost child pointer không?** Không. Rightmost pointer giúp parent trỏ child cuối trong các khoảng của nó; high key giới hạn khoảng mà page hiện tại phục vụ. B-link tree phối hợp high key với sibling link để đi qua trạng thái parent cập nhật trễ.
 
-**Lazy update loại bỏ write amplification?** Không; nó dời và gom write, còn merge/reconciliation vẫn phải xảy ra.
+**COW update có chỉ ghi một page?** Thường không. Nó tạo page mới trên đường từ leaf lên root rồi công bố root mới; phải đảm bảo các page mới bền vững và root publication phục hồi được trước khi thu hồi version cũ.
+
+**FD-tree hoặc Bw-tree có bỏ chi phí merge?** Không. FD-tree merge sorted runs; Bw-tree consolidate delta chains. Chúng chuyển một phần chi phí khỏi từng update sang read path hoặc maintenance.
+
+*Database Internals*, chương 2, 4, 5 và 6, bàn về ba chiều buffering/immutability/ordering, page format, split/merge, B-link tree và các biến thể COW, lazy B-tree, FD-tree, Bw-tree, cache-oblivious. *Designing Data-Intensive Applications*, ấn bản 2, chương 4, tr. PDF 149–152, mô tả separator ngắn, fanout, leaf link và khó khăn khi giữ các leaf liền nhau trên đĩa. Xem thêm [B-tree index và maintenance](../btree-indexes-and-maintenance/).

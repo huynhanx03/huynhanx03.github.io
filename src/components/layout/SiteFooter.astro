@@ -1,13 +1,18 @@
 ---
 import { getSiteConfig } from '../../data/portfolio';
+import { getMessages, localizedPath, type Locale } from '../../i18n';
 import SocialLinks from './SocialLinks.astro';
 
+interface Props { locale: Locale }
+const { locale } = Astro.props;
 const site = getSiteConfig();
+const copy = getMessages(locale);
 ---
 
 <footer class="site-footer">
   <div class="container footer-inner">
     <SocialLinks links={site.links} class="footer-socials" />
+    <a class="footer-settings" href={localizedPath(locale, '/settings')}>{copy.nav.settings}</a>
     <p>© {new Date().getFullYear()} {site.name}. All rights reserved.</p>
   </div>
 </footer>
@@ -18,6 +23,8 @@ const site = getSiteConfig();
   .footer-inner :global(.footer-socials .social-link) { width:1.5rem; height:1.5rem; border:0; border-radius:0; color:var(--text); background:transparent; }
   .footer-inner :global(.footer-socials .social-link svg) { width:1.1rem; height:1.1rem; }
   .footer-inner :global(.footer-socials .social-link:hover) { color:var(--accent); background:transparent; transform:translateY(-2px); }
+  .footer-settings { color:var(--muted); font-size:.8rem; }
+  .footer-settings:hover { color:var(--accent); }
   .footer-inner p { margin:0; text-align:right; }
   @media (max-width:560px) { .footer-inner { min-height:96px; align-items:flex-start; flex-direction:column; justify-content:center; gap:.85rem; }.footer-inner p { text-align:left; } }
 </style>

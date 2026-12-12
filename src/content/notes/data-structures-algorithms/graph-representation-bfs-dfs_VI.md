@@ -8,8 +8,13 @@ series: "DSA cơ bản"
 seriesOrder: 18
 tags: ["graph", "adjacency-list", "bfs", "dfs", "go"]
 description: "Phân biệt đồ thị có hướng/vô hướng, chọn biểu diễn và chứng minh đường đi ít cạnh nhất của BFS."
+sources:
+  - title: "Breadth-First Search — MIT 6.006, Spring 2020, Lecture 9"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/196a95604877d326c6586e60477b59d4_MIT6_006S20_lec9.pdf"
+  - title: "Depth-First Search — MIT 6.006, Spring 2020, Lecture 10"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/f3e349e0eb3288592289d2c81e0c4f4d_MIT6_006S20_lec10.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một sơ đồ đường nối có thể trả lời hai câu hỏi khác nhau: đi từ A có tới B không, và ít nhất phải qua bao nhiêu đoạn đường? Đồ thị biểu diễn các địa điểm bằng đỉnh và các kết nối bằng cạnh. BFS và DFS dùng cùng biểu diễn ấy nhưng tổ chức thứ tự khám phá khác nhau, dẫn đến những điều có thể suy ra khác nhau.
@@ -71,7 +76,11 @@ BFS tối ưu số cạnh, không tối ưu tổng trọng số tùy ý. Đườ
 
 DFS đi vào một láng giềng chưa thăm, xử lý sâu đến khi không đi tiếp được rồi quay lại. Đệ quy dùng call stack để nhớ các nhánh chưa xong; stack tường minh là cách khác. Nếu cần thời điểm hoàn tất như DFS đệ quy, stack phải giữ cả vị trí đang duyệt hoặc sự kiện vào/ra, không chỉ đẩy đỉnh tùy ý.
 
+DFS trả lời đỉnh nào tới được từ nguồn. Cây cha của DFS không nhất thiết cho đường ít cạnh nhất: với các cạnh vô hướng `s-a`, `s-b`, `b-a`, nếu danh sách kề khiến DFS xét `b` trước thì nó đặt cha của `a` là `b` và trả đường `s-b-a`, dù cạnh `s-a` cho đường ngắn hơn. Muốn tối thiểu số cạnh, dùng BFS.
+
 `visited` ngăn quay vòng. Với đồ thị có hướng, phát hiện chu trình cần ba trạng thái: chưa vào, đang trên stack đệ quy, đã hoàn tất. Cạnh đến đỉnh đang trên stack đóng một đường quay về và chứng minh có chu trình; cạnh đến đỉnh đã hoàn tất chưa đủ kết luận như vậy. Với đồ thị vô hướng, cạnh từ con về cha là mặt còn lại của cạnh cây, không phải chu trình mới. Với cạnh song song phải bỏ đúng ID cạnh cha, không bỏ mọi cạnh tới cùng đỉnh cha.
+
+Vết màu cho thấy vì sao cần tách “đã thấy” thành hai trạng thái. Với `0→1, 0→2, 1→2` và xét 1 trước, DFS tô 0 xám, đi vào 1 rồi 2; 2 hoàn tất thành đen, sau đó 1 và 0 lần lượt thành đen. Khi 0 xét cạnh còn lại tới 2, đó là cạnh tới đỉnh đen, không tạo chu trình. Nếu đổi cạnh cuối thành `2→0`, lúc xét nó 0 vẫn xám trên stack: đường `0→1→2` cộng cạnh `2→0` tạo chu trình. Trạng thái trắng là chưa vào, xám là đang xử lý, đen là đã xử lý xong.
 
 ```note-visualization
 {"id":"dfs","preset":"normal"}

@@ -28,7 +28,7 @@ Trong MySQL 8.4, mô hình mặc định vẫn dùng một execution thread cho 
 
 Parser kiểm tra cú pháp và tạo biểu diễn nội bộ; resolver tìm object/column và kiểm tra quyền; optimizer cân nhắc join order, index, predicate transformation và ước lượng cost; executor thực thi iterator/operator rồi gọi handler API để đọc/ghi storage engine. Storage engine không parse SQL hay lập kế hoạch cho toàn câu query: nó nhận yêu cầu truy cập theo giao diện server và trả hàng/cursor/status. Một plan nhanh trên giấy vẫn có thể chậm do estimate lệch, dữ liệu skew, cache miss, lock wait, client chậm hoặc truyền kết quả lớn.
 
-Ranh giới này giải thích vì sao `EXPLAIN` có thể nói về lựa chọn access path nhưng không bao quát mọi chi phí endpoint. Khi query chậm, ghép plan với actual rows/loops, engine waits, connection pool và thời gian ở phía application. Xem [bài về query planning](./mysql-query-planning-and-execution_VI.md) để theo dõi một ví dụ hoàn chỉnh.
+Ranh giới này giải thích vì sao `EXPLAIN` có thể nói về lựa chọn access path nhưng không bao quát mọi chi phí endpoint. Khi query chậm, ghép plan với actual rows/loops, engine waits, connection pool và thời gian ở phía application. Xem [bài về query planning](../mysql-query-planning-and-execution/) để theo dõi một ví dụ hoàn chỉnh.
 
 ## Lock granularity là một quyết định của engine
 
@@ -36,13 +36,13 @@ Hai client cùng sửa một vùng dữ liệu cần phối hợp để không g
 
 MySQL server có một số lock ở tầng SQL/object; storage engine kiểm soát các lock gắn với record/index và transaction. MyISAM chủ yếu dùng table-level locking, trong khi InnoDB phối hợp record/range locks với MVCC. Vì vậy cùng một câu `UPDATE` có thể có concurrency, rollback và crash behavior khác khi table dùng engine khác. `LOCK TABLES` ở server layer không phải cách thay thế transaction hay engine-level row lock. MySQL 8.4 khuyên tránh lệnh này; nếu cần quyền ghi độc quyền trên một số dòng, dùng transaction cùng `SELECT ... FOR UPDATE`. [InnoDB best practices](https://dev.mysql.com/doc/refman/8.4/en/innodb-best-practices.html).
 
-Deadlock là cycle trong wait-for graph, không đồng nghĩa với bug của server. Nếu transaction A giữ row 1 chờ row 2, còn transaction B giữ row 2 chờ row 1, không transaction nào tự tiến lên. Engine phát hiện cycle và rollback một bên; ứng dụng cần retry toàn transaction với giới hạn/backoff phù hợp, đảm bảo thao tác có thể retry an toàn. Sắp xếp thứ tự truy cập nhất quán và rút transaction ngắn giúp giảm khả năng deadlock. Chi tiết isolation và lock nằm trong [bài concurrency control](./concurrency-control-mvcc-and-locks).
+Deadlock là cycle trong wait-for graph, không đồng nghĩa với bug của server. Nếu transaction A giữ row 1 chờ row 2, còn transaction B giữ row 2 chờ row 1, không transaction nào tự tiến lên. Engine phát hiện cycle và rollback một bên; ứng dụng cần retry toàn transaction với giới hạn/backoff phù hợp, đảm bảo thao tác có thể retry an toàn. Sắp xếp thứ tự truy cập nhất quán và rút transaction ngắn giúp giảm khả năng deadlock. Chi tiết isolation và lock nằm trong [bài concurrency control](../concurrency-control-mvcc-and-locks/).
 
 ## Transaction đặt ranh giới cho nhiều câu lệnh
 
 Transaction gom các thay đổi thành một đơn vị commit/rollback. Trong MySQL 8.4, InnoDB mặc định bật `autocommit`: mỗi statement thành công thường là một transaction riêng. Để chuyển tiền, cần đặt debit và credit trong cùng `START TRANSACTION ... COMMIT`; nếu bước sau lỗi thì `ROLLBACK`. Đây là bảo đảm của engine transactional cho những table mà transaction chạm tới, không phải lời hứa toàn cục của mọi engine hay file ngoài database.
 
-Một số câu DDL tạo implicit commit theo quy tắc của MySQL; đừng giả định `ALTER TABLE` có thể rollback chung với DML trước đó. Ngoài ra, “transaction committed” không có nghĩa mọi replica đã áp dụng, cache đã cập nhật hoặc message đã tới service khác. Những ranh giới này cần outbox/CDC, idempotency và reconciliation ở tầng ứng dụng. Xem [ACID](./acid_VI.md), [MVCC và locks](./concurrency-control-mvcc-and-locks_VI.md), và [WAL/recovery](./write-ahead-logging-and-recovery_VI.md) để học cơ chế sâu hơn.
+Một số câu DDL tạo implicit commit theo quy tắc của MySQL; đừng giả định `ALTER TABLE` có thể rollback chung với DML trước đó. Ngoài ra, “transaction committed” không có nghĩa mọi replica đã áp dụng, cache đã cập nhật hoặc message đã tới service khác. Những ranh giới này cần outbox/CDC, idempotency và reconciliation ở tầng ứng dụng. Xem [ACID](../acid/), [MVCC và locks](../concurrency-control-mvcc-and-locks/), và [WAL/recovery](../write-ahead-logging-and-recovery/) để học cơ chế sâu hơn.
 
 ## InnoDB là mặc định quan trọng
 
@@ -110,49 +110,15 @@ Sách cũng mô tả XtraDB, PBXT, TokuDB/Fractal Tree, Infobright và InfiniDB.
 
 Đổi engine có thể dùng `ALTER TABLE ... ENGINE=...` (thường copy/rebuild), dump rồi import, hoặc tạo bảng mới và copy theo batch `INSERT ... SELECT`. Batch hạn chế transaction/log quá lớn nhưng cần chốt snapshot và bắt kịp write phát sinh để không mất thay đổi. Online schema-change tool có thể giảm downtime nhưng thêm trigger/copy/cutover failure modes. Trước cutover, so row count/checksum, index/constraint, query plan, replication lag và rollback path; không giả định feature riêng của engine sẽ còn sau conversion.
 
-### Trạng thái phiên bản trong sách
+## Chọn release và distribution hiện nay
 
-Chương lịch sử mô tả các nhánh 3.23–5.x và thời điểm 5.6 còn sắp phát hành; nó giải thích vì sao có server layer và storage-engine API, không phải lựa chọn version hiện nay. Phần development model phân biệt development milestone/lab preview với GA: trước khi triển khai, dùng release được hỗ trợ, đọc lifecycle và thử upgrade path. Query cache, engine plugin, file format và fork đều phải kiểm tra theo bản MySQL hoặc distribution cụ thể; “drop-in compatible” không bảo đảm cùng replication, backup, data dictionary hay execution behavior.
+Trước khi triển khai, chốt chính xác MySQL release, edition, storage engine và topology. Đọc manual của đúng nhánh server cho default, deprecation, backup, upgrade và replication; không gộp MySQL Community/Enterprise, NDB Cluster, Percona Server và MariaDB thành một sản phẩm chỉ vì chúng có cú pháp hoặc nguồn gốc gần nhau.
 
-## Đọc sách cũ với phiên bản hiện tại
+Percona Server for MySQL và MySQL có nhiều điểm tương thích nhưng vẫn cần đối chiếu feature đang dùng. MariaDB có nhánh phát triển và quy tắc replication riêng; kiểm tra chiều source/replica, engine, authentication, SQL behavior, data format và tool backup theo đúng từng version. Package do hệ điều hành đóng gói cũng có thể thay đổi build option và patch, nên lưu vendor, repository, package version cùng support owner.
 
-*High Performance MySQL* giải thích kiến trúc server, engines và lịch sử MySQL, nhưng nhiều ví dụ thuộc các phiên bản cũ hơn MySQL 8.4. Một ví dụ nổi bật là **query cache**: sách cũ mô tả cache kết quả query, còn query cache đã bị loại khỏi các phiên bản mới; MySQL 8.4 docs ghi rõ nó đã bị remove. Không áp dụng directive `SQL_CACHE`/`SQL_NO_CACHE` từ sách vào hệ thống hiện hành. [SELECT documentation](https://dev.mysql.com/doc/refman/8.4/en/select.html) nêu trạng thái hiện tại.
+Trước khi đổi distribution, lập compatibility matrix cho SQL/DDL, collation/charset, routine, engine, plugin, auth, GTID/topology, backup/restore, monitoring, connector và support window. Thử restore backup lên đích, replay workload, kiểm tra query plan, diễn tập failover/rollback và chuyển canary có đường quay lại. Kiểm tra downgrade trước khi nâng data dictionary hoặc file format.
 
-Khi đánh giá một feature, ghi rõ MySQL version, engine, edition và topology. Feature của InnoDB Cluster, NDB, MySQL Enterprise Backup hoặc MySQL HeatWave có thể không có trong cùng gói cài đặt hoặc edition.
-
-## Dòng thời gian cho biết vì sao server có nhiều lớp
-
-Phần lịch sử trong sách giúp giải thích các quyết định kiến trúc chồng lên nhau. MySQL 3.23 đưa MyISAM, full-text và replication vào dòng sản phẩm phổ biến; InnoDB thời đó chưa luôn nằm trong binary chuẩn. 4.0 đóng gói InnoDB rộng hơn, bổ sung SSL và cải thiện replica thread; 4.1 mở rộng SQL, charset UTF-8 và prepared statement/binary protocol; 5.0 thêm view, trigger, stored procedure/function; 5.1 thêm partitioning, row-based replication và plugin APIs; 5.5 đặt InnoDB làm engine mặc định, mở rộng Performance Schema và dọn nhiều legacy behavior. Appendix A tiếp tục câu chuyện về các fork và distribution.
-
-Đây là dòng thời gian của một ấn bản cũ, không phải bảng tính năng hiện hành. Đặc biệt, “5.6 sắp phát hành” và “6.0 bị hủy” chỉ có nghĩa trong bối cảnh lúc sách viết. Khi chọn bản server, so sánh release lifecycle, support window, deprecation, bug fixes, upgrade path và feature cần dùng theo tài liệu hiện tại; đừng chọn theo benchmark hay lời khuyên phát hành trong sách.
-
-## Benchmark lịch sử dạy cách đọc kết quả, không dạy cấu hình
-
-Sách đo các bản MySQL cũ với một workload read-only, dữ liệu 2.5 GB nằm trong buffer pool 4 GB, máy nhiều CPU/RAM và các mức concurrency khác nhau. Kết quả cho thấy một build có thể chậm hơn ở một thread nhưng mở rộng tốt hơn ở concurrency cao; thêm chức năng và đường xử lý có thể tăng overhead trong một query rất đơn giản. Bài học là performance luôn gắn với workload, hardware, cache state và concurrency.
-
-Các số transactions/second, chip/server, phiên bản và kết luận benchmark trong sách không đại diện MySQL 8.4. Hãy dùng chúng như ví dụ về thiết kế phép đo: warmup, cửa sổ steady-state, mẫu định kỳ và concurrency sweep. Khi so release hiện nay, dùng cùng data distribution và durability policy, workloads read/write thật, lặp lại nhiều lần, giữ raw time series và so p95/p99, error, resource cùng throughput. Tham khảo cách lập phép đo trong [bài benchmark](./mysql-measuring-and-tuning-performance_VI.md).
-
-## Đánh giá MySQL distribution và fork
-
-Appendix A của sách mô tả Percona Server, MariaDB, Drizzle và các build riêng của Linux distributions theo thời điểm xuất bản. Những lựa chọn này không cùng một loại: **Percona Server** giữ hướng tương thích gần MySQL nhưng thêm instrumentation/feature; **MariaDB Server** là một nhánh phát triển riêng với nhiều khác biệt ngày càng tăng; **Drizzle database server** là một fork được bàn trong bối cảnh lịch sử của cuốn sách, nên phải đánh giá trạng thái dự án và khả năng hỗ trợ riêng trước khi xem như lựa chọn production. Tên Drizzle hiện cũng được dùng bởi dự án ORM TypeScript khác, nên cần phân biệt rõ. Một package của Linux distribution cũng có thể khác upstream ở build flags, patch và lifecycle.
-
-### Ba hướng phát triển trong bối cảnh của cuốn sách
-
-Trong phiên bản mà sách mô tả, Percona Server xuất phát từ các bản vá để giải quyết vấn đề vận hành cụ thể. Ba mục tiêu được nêu là **transparency** (thêm status, instrumentation và slow-log detail để nhìn server rõ hơn), **performance** (cải thiện tốc độ, khả năng scale và tính ổn định của latency, chủ yếu quanh InnoDB), và **operational flexibility** (gỡ một số giới hạn gây khó cho vận hành). Sách mô tả nó như một bản thay thế tương thích, có Percona XtraDB thay cho InnoDB ở thời đó; một phần cải tiến được upstream tiếp nhận hoặc làm lại. Đây là mô tả lịch sử, không phải bảo đảm file format hay drop-in compatibility cho mọi bản Percona/MySQL hiện hành.
-
-MariaDB trong bối cảnh đó theo đuổi phát triển cộng đồng và nhận thêm nhiều thay đổi ở server, optimizer, replication và storage engine. Sách lấy Aria cho internal temporary table, XtraDB, SphinxSE và PBXT làm ví dụ; cũng nhắc optimizer cho subquery/join, hash join, dynamic columns, role-based access control và timestamp microsecond trong một release cụ thể. Không mang danh sách hay so sánh hiệu năng ấy sang release mới: MariaDB và MySQL nay là các dòng sản phẩm khác nhau, cần tra ma trận tương thích theo version, đặc biệt cho replication, engine, authentication, SQL behavior và data format.
-
-Drizzle được sách gọi là fork thực sự và không tương thích MySQL ở mức ứng dụng do thay đổi SQL/hành vi. Hướng thiết kế là server gọn cho web workload, giảm legacy behavior và lựa chọn; kiến trúc microkernel đưa nhiều tính năng vào plugin. Ví dụ lịch sử gồm bộ kiểu dữ liệu/character set được đơn giản hóa, replication dùng Protocol Buffers và benchmark tập trung concurrency cao. Những chi tiết này giải thích triết lý dự án, không phải khuyến nghị cài Drizzle hiện nay.
-
-Ngoài ba tên trên, sách nhắc các bản vá tùy biến của công ty lớn, fork nhỏ, và package Linux có thể mang patch/build khác upstream dù vẫn mang tên MySQL. Nguồn binary vì vậy là một phần của vận hành: ghi rõ vendor, repository, package version, build options, patch policy và support owner; cùng một tên sản phẩm không đủ để tái tạo hành vi server.
-
-Trong phần kết của appendix, sách đưa ra cách chọn theo ưu tiên lúc đó: gần MySQL và cần instrumentation/performance thì xem Percona Server; muốn bộ thay đổi cộng đồng rộng hơn thì xem MariaDB; cần core tối giản và chấp nhận incompatibility thì Drizzle. Một lý do thực tế khác là ai kiểm soát source và có thể sửa lỗi: vendor có thể hỗ trợ bản fork của mình, nhưng không tự quyết định bản sửa sẽ vào upstream. Hãy chuyển nguyên tắc này thành câu hỏi hiện nay: tính năng cần là gì, ai chịu trách nhiệm khi có bug, SLA/support window ra sao, và đường nâng cấp/quay lui có được vendor hỗ trợ không.
-
-Giao thức gần giống hoặc cụm từ “drop-in replacement” chỉ mô tả một lớp tương thích. Nó không chứng minh cùng execution plan, GTID, replication, plugin, binary log, default, data dictionary, backup format hay upgrade path. MariaDB còn có bảng tương thích replication phụ thuộc phiên bản và chiều source/replica. Percona Server hiện có tài liệu riêng theo nhánh 8.4 và bảng feature so với MySQL; so sánh từng feature đang dùng thay vì suy từ nguồn gốc chung.
-
-Trước khi đổi distribution, lập compatibility matrix cho SQL/DDL, collations/charsets, routines, engine, plugins, auth, replication topology/GTID, backup/restore tool, monitoring agent, connector, OS package và operational support window. Thử restore một bản backup trên đích, replay workload hoặc kiểm tra query plan, diễn tập failover/rollback, rồi chuyển một canary có thể quay lại. Đặc biệt xác nhận downgrade: một khi data dictionary hoặc file format đã nâng cấp, quay lại binary cũ có thể không còn được hỗ trợ.
-
-Tài liệu hiện hành: [Percona Server for MySQL 8.4](https://docs.percona.com/percona-server/8.4/), [bảng feature Percona Server/MySQL](https://docs.percona.com/percona-server/8.4/feature-comparison.html), [MariaDB và MySQL compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/mariadb-vs-mysql-compatibility), và [replication compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/replication-compatibility-between-mariadb-and-mysql).
+Tài liệu hiện hành: [MySQL 8.4 Reference Manual](https://dev.mysql.com/doc/refman/8.4/en/), [Percona Server for MySQL 8.4](https://docs.percona.com/percona-server/8.4/), [bảng feature Percona Server/MySQL](https://docs.percona.com/percona-server/8.4/feature-comparison.html), [MariaDB và MySQL compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/mariadb-vs-mysql-compatibility), và [replication compatibility](https://mariadb.com/docs/release-notes/community-server/about/compatibility-and-differences/replication-compatibility-between-mariadb-and-mysql).
 
 ## Khi nào cần chọn engine khác?
 
@@ -168,6 +134,6 @@ Tên database/table cũng có thể phụ thuộc filesystem và `lower_case_tab
 
 **Có thể giả định mọi MySQL installation đều có NDB?** Không. NDB Cluster có distribution và yêu cầu riêng.
 
-**Có nên dùng query cache vì sách nói query lặp sẽ nhanh?** Không trên MySQL 8.4; query cache đã bị loại. Đo cache phù hợp ở application, buffer pool hoặc cơ chế hiện hành.
+**Làm sao giảm chi phí đọc lặp lại trong MySQL?** Xác định phần dữ liệu nóng để InnoDB buffer pool giữ các page cần dùng; nếu cache kết quả ở application, định nghĩa key, TTL, invalidation và cách chống stampede.
 
 Nguồn đọc: *High Performance MySQL*, chương 1 (PDF tr. 31–64); [connection interfaces](https://dev.mysql.com/doc/refman/8.4/en/connection-interfaces.html), [storage engine architecture](https://dev.mysql.com/doc/refman/8.4/en/pluggable-storage-overview.html), [transaction/commit](https://dev.mysql.com/doc/refman/8.4/en/commit.html), [identifier case sensitivity](https://dev.mysql.com/doc/refman/8.4/en/identifier-case-sensitivity.html), và các phần về storage engine/InnoDB trong [MySQL 8.4 Reference Manual](https://dev.mysql.com/doc/refman/8.4/en/).

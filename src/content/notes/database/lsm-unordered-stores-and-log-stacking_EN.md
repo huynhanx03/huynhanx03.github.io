@@ -1,52 +1,142 @@
 ---
-title: "Bitcask, WiscKey, and Stacked Storage Logs"
+title: "Deep Dive: Bitcask, WiscKey, and Stacked Logs"
 category: "Database"
-description: "Compare unordered append logs with sorted-key/value LSMs, then follow write amplification from a database down to an SSD."
-updated: 2026-10-17
+description: "Compare where Bitcask and WiscKey store keys and values, then trace one write through an LSM, filesystem, and SSD."
+updated: 2026-10-27
 translationKey: "database/lsm-unordered-stores-and-log-stacking"
 ---
 
-SSTables sort records by key for range scans, but each flush must sort and compaction must merge. For workloads dominated by point-key reads with large values, a design can separate **key order** from **value location**: keep keys in an ordered index and append values to a log. Two designs in *Database Internals* show the benefits and the costs they move elsewhere.
+An LSM turns some random writes into sequential writes, but no one structure is optimal for every read pattern and value size. Bitcask keeps records in an append log and uses an in-memory keydir. WiscKey keeps ordered keys in an LSM but separates values into a value log. Both aim to reduce rewritten data, but move costs into memory, lookups, range scans, or garbage collection.
 
-## Bitcask: an in-memory keydir, values appended to a log
+There is a broader question, too: after a database writes sequentially, do the filesystem and SSD also write sequentially in the same way? Each layer may have its own logs, buffers, and garbage collection. This note follows keys, values, and copies through the layers. It continues from [the introductory LSM note](/en/notes/database/lsm-and-write-optimized-storage/) and [the deep dive on SSTable lookups](/en/notes/database/lsm-lookup-and-reconciliation/).
 
-Bitcask writes `(key,value,metadata)` records at the end of a data file in insertion order. Its in-memory keydir is a hash map from each key to the offset of its newest record. `put(k,v2)` appends `v2`, then updates the keydir; the old record for `k` remains in the log but is no longer reachable through the keydir. Get looks up the hash map and reads the offset.
+## Bitcask: the keydir points only to the newest record
 
-The benefits are sequential writes, fast point lookups, and the possibility of using the main log as the recovery source without a separate WAL. Limits: the keydir must fit in RAM and must be rebuilt/verified on restart; data is unsorted, so efficient range scans are unavailable. Compaction reads log segments, keeps live records according to keydir/tombstones, writes new segments, then updates offsets. A crash during segment replacement needs a manifest/commit protocol so neither the old nor new copy is lost.
+In Bitcask, a write appends a record containing the key and value to the end of a logfile. There is no key-sorted memtable like an LSM has. The keydir is an in-memory hash map that keeps a pointer to the newest record for each key:
 
-## WiscKey: sort keys, append values
+1. Append the new record to the logfile.
+2. Update the keydir so the key points to the new offset.
+3. For a point read, look up the keydir and read the record at that offset.
 
-WiscKey stores keys and pointers to values in an LSM tree, while values are appended to a separate **value log (vLog)**. During compaction, the LSM mostly moves small keys and pointers instead of rewriting large payloads. Get finds the key in the LSM and follows the pointer into the vLog; range scans remain ordered by key, but value reads can be scattered.
+For example, writing **profile:42 → v1** and then **profile:42 → v2** creates two records in the log. The keydir points only to **v2**; **v1** still occupies space but is no longer current. A deletion must also be recorded so restart or compaction does not resurrect an older value.
 
-The tradeoff is that the vLog retains old/deleted values after updates. Garbage collection must determine which offsets the key tree still references, read the value log, move live values, and update pointers. Segment head/tail metadata can avoid scanning the whole file, but must coordinate with concurrent writes and compaction. The design can fit large values, small keys, and suitable update/delete patterns; for small values or many point reads, extra seeks can outweigh the saved compaction work.
+```mermaid
+flowchart LR
+  W["put profile:42 = v2"] --> L["Append logfile: profile:42, v2"]
+  L --> K["Update in-memory keydir"]
+  K --> P["profile:42 → offset of v2"]
+  R["get profile:42"] --> K
+  K --> O["Read v2 at pointed offset"]
+```
 
-| Property | Bitcask | WiscKey |
+The write and point-read paths are simple: a new value is appended, and a lookup finds the newest record directly through the hash map instead of reconciling the same key across several SSTables. In exchange, the keydir must hold all live keys in RAM and has to be rebuilt from the logfiles at startup. Since neither the keydir nor logfiles are sorted by key, efficient range scans are not a strength of this design.
+
+Compaction reads logfiles sequentially, keeps only live records, and writes new segments. When a live record moves to a new offset, the keydir must point to the new location. Replacing old segments with new ones needs a clear recovery protocol so a crash cannot lose both the old copy and the relocated copy. The implementation details vary; do not assume every Bitcask-style store uses the same manifest format.
+
+In the Bitcask model described in *Database Internals*, the logfile itself stores the records, so a separate WAL for the same purpose is unnecessary; this removes one layer of writes and log overhead. This does not promise that every product using the Bitcask name has identical durability settings or recovery implementation.
+
+## WiscKey: keep keys ordered and separate values into a vLog
+
+WiscKey addresses Bitcask’s lack of ordering by separating keys from values. Keys and pointers to values live in an LSM tree; values are appended to a value log, or **vLog**. Since keys are usually smaller than values, compaction can move more keys and pointers instead of copying large payloads.
+
+Suppose a 24-byte key points to a 64 KiB value. When an LSM stores the entire value, compaction may need to read and rewrite that large payload as the record moves through merge levels. With key/value separation, LSM compaction mostly handles the key and offset; the value is stored in the vLog. These sizes are illustrative, not a benchmark. The payload work is reduced in LSM compaction, but it does not disappear from total cost.
+
+```mermaid
+flowchart LR
+  W["Write key, value"] --> T["LSM tree: sorted key → vLog pointer"]
+  W --> V["Append value to vLog"]
+  R["Point lookup"] --> T
+  T -->|offset| V
+  S["Range scan"] -->|ordered keys| T
+  T -->|scattered pointers| V
+```
+
+A point lookup has two steps: find the key in the LSM, then follow the pointer into the vLog to fetch the value. If the value is not cached, the second step may be a scattered read. A range scan still walks keys in order, but values may be spread across the vLog; key order does not imply value order.
+
+The book describes WiscKey using internal SSD parallelism to prefetch blocks during range scans, reducing the wait for random reads. However, the amount of data transferred can remain high: fetching a record may require reading the whole page that contains it. Prefetching hides latency by issuing reads concurrently; it does not make the value log sequential in key order.
+
+## Garbage collection must ask the key tree which values are still live
+
+Each update appends a new value to the vLog. The pointer in the LSM moves to the new location, while the old value remains in the log. A deletion also leaves physical bytes behind until garbage collection (GC) reclaims them. Without GC, the vLog grows even though the database’s logical state no longer contains all those versions.
+
+GC must connect information from two structures:
+
+1. Choose a vLog region or segment to reclaim.
+2. Determine which records in it are still referenced by the key tree.
+3. Read the source region sequentially and copy live values to a new region.
+4. Update pointers in the key tree to the new locations.
+5. Reclaim the old region only when the pointers and recovery state are safe.
+
+Because the vLog is unordered and does not say by itself which record is still referenced, checking liveness may require scanning the key tree. WiscKey uses head/tail pointers to track vLog segments that contain live keys, but that does not remove the need to coordinate GC with the key tree. This is a major difference from an ordinary LSM: compaction can reconcile the selected input SSTables, while vLog GC must cross-check pointers against a separate key index.
+
+The design is more attractive when values are large relative to keys and the workload does not constantly create dead values that need cleanup. With frequent updates/deletes, or point reads that already pay for an extra seek to the value, GC, pointer updates, and value reads can outweigh the savings from compacting only small keys. The right question is not “does WiscKey have lower write amplification?” but “which layer rewrites less, and can the workload tolerate the new reads and GC?”.
+
+## Compare the paths taken by keys and values
+
+| Operation | Bitcask | WiscKey | LSM storing key/value together |
+| --- | --- | --- | --- |
+| Write a new value | Append key and value to logfile; update keydir pointer | Append value to vLog; write key and pointer to LSM | Write record to memtable/WAL, then flush to SSTable |
+| Point lookup | In-memory keydir → offset → logfile | LSM lookup → pointer → vLog | Search sources/SSTables and read the block containing key/value |
+| Range scan | No natural key order | Keys are ordered; value fetches may be scattered | Keys/values follow SSTable order; sources must be merged |
+| Reclaim old values | Compact logfile and update keydir | GC vLog, check key tree, update pointers | Compact SSTables and retain tombstones until safe |
+| Main cost | RAM for every key, keydir rebuild | Extra value read, key-tree liveness check, GC | Rewrite payload during flush/compaction |
+
+This table compares the designs at the storage level. Record format, caching, durability, flush count, and compaction policy vary across implementations. Value size, point/range-read ratio, update/delete rate, and memory available for the index all belong in a representative benchmark.
+
+## Log stacking: one layer’s sequential write can become several copies
+
+A write may pass through a database log/memtable/SSTable, filesystem, block layer, and SSD flash translation layer (FTL). “Append” describes what one layer does; it does not mean the entire path appends exactly once.
+
+| Layer | Unit or history it manages | Work it may repeat |
 | --- | --- | --- |
-| Key index | In-memory hash map | LSM tree on storage |
-| Value placement | Same append log as keys | Separate append vLog; keys store pointers |
-| Range scans | No key order | Ordered keys; value fetches may be random |
-| Main cost | RAM/rebuild keydir and compaction | vLog GC, pointer updates, and extra value reads |
+| Database | WAL, memtable, SSTable/value log | Flush, compaction, GC, version rewrite |
+| Filesystem | File segments, metadata, journal or writeback depending on filesystem | Metadata/data writes, grouping or journaling changes |
+| SSD FTL | Logical pages mapped to physical pages | Move live pages, erase blocks, wear-level |
 
-## Log stacking: an upper-layer append may not append on the device
+NAND can program a page that has been erased; it cannot arbitrarily overwrite a page that already contains data. Erasure happens at block granularity, so if a block still has live pages, the FTL must move those pages elsewhere before erasing the block. The FTL manages logical-to-physical addresses, page state, and the distribution of program/erase cycles so one region does not wear out early. This is a separate garbage-collection layer from database compaction.
 
-A write can pass through several layers: database WAL, memtable flush, SSTable compaction, filesystem journal/writeback, block layer, and SSD FTL. Each layer can copy, reorder, buffer, and garbage-collect independently. An LSM logical append can still create multiple physical writes in compaction, the filesystem, and FTL; unaligned writes from interleaved streams can cause fragmentation and read-modify-write.
+```mermaid
+flowchart LR
+  A["Database append/flush"] --> F["Filesystem buffering, metadata, journal/writeback"]
+  F --> B["Block requests"]
+  B --> T["FTL logical-to-physical mapping"]
+  T --> P["Program free NAND page"]
+  T --> G["GC: copy live pages, erase a block, reclaim pages"]
+  G --> P
+```
 
-In NAND, pages may be programmed, but erasure happens at block granularity. The FTL maps logical pages to physical pages, moves live pages out of a block before erasing it, and distributes wear. A filesystem journal also keeps its own metadata/data log. If database compaction rewrites data and the filesystem/FTL later relocates those pages again, total write amplification can exceed the value measured at the database layer.
+If multiple layers rewrite or relocate data, total device-written bytes can exceed the application’s logical bytes. A number measured at the database layer therefore does not represent write amplification at the filesystem or NAND layer by itself. State whether you measure application bytes submitted, database bytes written, host writes, or physical NAND programming. Telemetry and metric names depend on the device, so do not treat an arbitrary SMART counter as the true NAND byte count.
 
-Measure from both sides: application logical bytes, database-written bytes, device writes/appropriate SMART or telemetry, latency, and compaction backlog. Alignment, discard/TRIM behavior, filesystem, and device can change the result. Moving WAL to a separate device can sometimes isolate I/O, but only helps after measuring the bottleneck and understanding the durability topology.
+## Misalignment and multiple write streams break locality
 
-## LLAMA and coordination between access method and storage
+Log layers do not necessarily use the same segment sizes or expose their reclamation schedules to one another. If an upper-layer segment does not align with lower-layer segment/page boundaries, discarding one region at the top may leave live fragments in several lower-layer regions. The lower layer may still have to retain or relocate those pieces.
 
-A storage layer that does not know which files hold keys/values or deltas can only relocate bytes; it might co-locate deltas while readers still have to replay them. LLAMA is a research example of a log-structured, latch-free, **access-method-aware** storage layer for the Bw-tree: when garbage collection reads a logical node's deltas, it can merge them into a new base node at the same time. This reclaims old pages and reduces the chain readers must replay.
+A database may also have multiple write streams at once, such as a WAL alongside data flushes. Both streams may append in their own order but interleave at the filesystem or device; physical blocks are not guaranteed to be placed in each stream’s write order. Writes that are not aligned to pages and interleaved streams can increase fragmentation or read-modify-write work.
 
-The benefit is that a storage layer understands the semantics its upper layer uses, but coupling increases and the API must define versioning, atomic publication, recovery, and reclamation responsibilities. Open-Channel SSDs in the book are a research direction that lets software control placement/GC instead of part of the FTL; hardware support and interfaces change over time, so treat this as historical/research architecture, not the current default.
+Putting the WAL on a separate device can sometimes isolate workloads and make each stream easier to measure. It is not a universal fix for write amplification: the book stresses that aligning partitions and writes to hardware units also matters, and can matter more. Measure latency, backlog, and bytes at each layer, and check alignment before changing the device layout.
 
-*Database Internals*, chapter 7, places Bitcask, WiscKey, flash translation, filesystem logging, LLAMA, and Open-Channel SSDs in one story about where data is appended, sorted, relocated, and reclaimed.
+## LLAMA: let the storage layer understand what it is collecting
+
+A storage layer that does not know the data semantics can only move bytes during GC. It may place deltas near each other but not know that it can apply them and discard some history. Readers then still load the base node and replay deltas, while another layer may perform GC again after consolidating them.
+
+LLAMA is the log-structured, latch-free, **access-method-aware** storage subsystem described beneath the Bw-tree in the book. A logical Bw-tree node consists of a chain of immutable delta nodes, from the newest update back to a base node; an in-memory mapping table points to the newest delta. LLAMA buffers deltas, flushes them sequentially, and garbage-collects old pages. Because the storage layer understands the Bw-tree structure, when GC reads a node’s deltas, it can consolidate them into a new base node and write that node at a new location. If two operations cancel each other, such as an insert followed by a delete, the consolidated state may need to preserve only the delete.
+
+One GC pass can then reclaim pages, reduce fragmentation, reduce the number of deltas a reader must replay, and lower the total space used by a logical node. This shows that log stacking does not have to mean completely unaware layers: a good API and the right information between layers can remove duplicated work.
+
+The cost is coupling. When an access method and storage layer coordinate, their interface must define ownership of versions, atomic publication, recovery, and reclamation. A lower layer can optimize better when it understands semantics, but changes to those semantics may require a protocol change between the layers.
+
+## Open-Channel SSDs: trade abstraction for control
+
+Open-Channel SSDs are a research direction the book uses to illustrate removing indirection: software can bypass the filesystem and FTL to manage placement, GC, wear-leveling, and scheduling more directly. The book names LOCS, LightNVM, and Software Defined Flash (SDF) as related projects/designs.
+
+Moving some mapping and garbage collection into software can let the system coordinate one log layer instead of stacking several. But software must understand device geometry, page/erase units, parallel channels, failures, and recovery. Removing the simple abstraction returns more operational responsibilities to the application. This is research architecture discussed in the book, not the default behavior of an ordinary SSD.
 
 ## Check your understanding
 
-**Can Bitcask efficiently find a range `key > x` like an LSM?** No; its keydir is a hash map and has no key order.
+**If Bitcask updates profile:42 three times, does the old value disappear from the file immediately?** No. The keydir points to the newest record; old records keep occupying space until compaction reclaims them.
 
-**Does WiscKey remove compaction/GC?** No; it reduces payload rewrites in the LSM, but the value log still needs dead-value reclamation and pointer updates.
+**What work does WiscKey reduce, and what work does it add?** It reduces large-payload work during LSM compaction, but adds pointer-based value reads, liveness checks between the vLog and key tree, vLog GC, and pointer updates.
 
-**Does LSM append mean device writes only append?** No; compaction, filesystems, and FTL can rewrite/move data several times.
+**If a database reports sequential writes, is that enough to conclude the SSD also writes sequentially?** No. The filesystem and FTL have their own buffers, segments, mappings, and garbage collection; alignment, multiple streams, and page relocation can change the physical write path.
+
+**Read next:** [The introductory LSM note](/en/notes/database/lsm-and-write-optimized-storage/), [SSTable lookups and version reconciliation](/en/notes/database/lsm-lookup-and-reconciliation/), and then [database file formats, checksums, and page integrity](/en/notes/database/database-file-formats-and-page-integrity/).

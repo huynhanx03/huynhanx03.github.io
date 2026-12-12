@@ -1,12 +1,12 @@
 ---
 title: "Run Redis for the First Time and Use redis-cli"
 category: "Database"
-description: "Replace the book's historical setup instructions with a current quick start, connectivity checks, and local data lifecycle."
-updated: 2026-10-18
+description: "Run Redis locally, verify a connection, and understand the data lifecycle."
+updated: 2026-10-27
 translationKey: "database/redis-getting-started-and-client-basics"
 ---
 
-*Redis in Action* includes installation steps for Debian/Ubuntu, macOS, and Windows as of its publication. Those steps are dated; Redis Open Source can now run on Windows through Docker. The quick start below is for local learning, not production configuration.
+This quick start creates a local Redis instance for practice. A real application needs authentication, network restrictions, persistence, resource budgets, and monitoring.
 
 ## Start Redis with Docker
 
@@ -47,14 +47,12 @@ Current documentation: [Install Redis Open Source](https://redis.io/docs/latest/
 
 - **Docker, any OS:** the most consistent way to learn and rebuild the environment. Pin an image tag when repeatability matters; bind the port to `127.0.0.1` for local use. Add a volume only when data should survive container recreation.
 - **macOS:** Redis currently provides a Homebrew formula: `brew install redis`. Run `redis-server` in the foreground to see logs, or use `brew services` when you need a background service. Check with `redis-cli PING`; stop the service through Homebrew.
-- **Debian/Ubuntu:** install from the official Redis repository or the distribution repository. Compare versions before installing: a distribution package may differ from the book/current docs. For a learning machine, prefer a package supported for the OS release; do not compile an arbitrary version merely to reproduce the book's commands.
-- **Windows:** Redis Open Source currently documents Docker; enable Linux containers. WSL2 also works when you want a Linux learning workflow. Windows binaries and the book's `fork()` limitations are historical context, not the default installation path today.
+- **Debian/Ubuntu:** install a Redis release supported for the OS version, using the official repository or a maintained distribution repository. Record the release when comparing behavior between environments.
+- **Windows:** run Redis through Docker with Linux containers, or use WSL2 for a Linux development workflow.
 
-The original steps explain the choices available at publication: Debian/Ubuntu packages could be too old, so the author installs build tools and compiles Redis; macOS uses Rudix for prebuilt binaries because Xcode is a large download; Windows is discouraged beyond development/testing because the missing `fork()` affected background saves. Those installers and Python 2 `easy_install` commands are obsolete. The book also notes that some macOS/Windows binaries of that period were Redis 2.4, while examples require Redis 2.6 or later, so check the version when a command is unavailable. Its closing guidance says Redis persistence is enabled by default, but the data directory depends on how the server was started; configure the path and service deliberately before relying on retained data. `hiredis` is an optional C accelerator for protocol parsing, not a functional dependency; prebuilt macOS/Windows binaries were not readily available at the time.
+## Connect from Python
 
-## Connect from modern Python
-
-The book uses Python 2 and old `redis-py` versions. With current Python 3, install the client in a virtual environment and verify the connection with `PING`:
+Install the `redis-py` client in a virtual environment and verify the connection with `PING`:
 
 ```bash
 python -m venv .venv

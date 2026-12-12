@@ -3,7 +3,7 @@ title: "Bảo vệ và chia sẻ bộ nhớ: quyền trang, mmap và copy-on-wri
 category: "Operating System"
 tags: ["memory", "protection", "mmap", "copy-on-write"]
 description: "Tìm hiểu quyền đọc/ghi/thực thi, ánh xạ file và cách nhiều tiến trình chia sẻ trang an toàn hơn."
-updated: 2026-10-16
+updated: 2026-10-29
 translationKey: "operating-system/shared-memory-and-copy-on-write"
 ---
 
@@ -27,6 +27,8 @@ Sau `fork`, parent và child có thể ban đầu cùng ánh xạ những page v
 
 Lợi ích là tránh sao chép mọi trang ngay khi tạo process. Nếu child sớm `exec` chương trình khác, nhiều trang cũ có thể chưa bao giờ được copy. Chi phí phát sinh theo số trang thực sự bị ghi; workload ghi toàn bộ vùng lớn vẫn phải trả chi phí sao chép.
 
+Trang code của thư viện dùng chung cũng có thể được nhiều process ánh xạ cùng một frame khi chỉ đọc. Nếu mapping dùng ngữ nghĩa private copy-on-write và một process ghi vào phần được phép sửa, chỉ process đó nhận page riêng. Điều này khác với shared writable mapping, nơi thay đổi có thể được nhìn thấy qua mapping của process khác theo quy tắc hệ thống.
+
 ## Shared memory không đồng nghĩa dữ liệu an toàn
 
 Hai tiến trình cùng ánh xạ một vùng có thể đọc/ghi nhanh mà không cần gửi từng byte qua socket. Nhưng nếu chúng cập nhật cùng cấu trúc đồng thời, vẫn cần giao thức đồng bộ liên tiến trình, atomic operation hoặc lock phù hợp. Mapping không tự tạo thứ tự, tính nguyên tử hay tính nhất quán ở mức nghiệp vụ.
@@ -38,6 +40,7 @@ Ngoài ra cần quản lý vòng đời đối tượng chia sẻ, quyền truy 
 - Quyền trang giới hạn cách user code đọc, ghi hoặc thực thi vùng nhớ.
 - File mapping cho phép truy cập nội dung file qua địa chỉ ảo và nạp page theo nhu cầu.
 - Copy-on-write trì hoãn sao chép cho tới lần ghi đầu tiên.
+- Nhiều process có thể cùng đọc page code của thư viện; private COW chỉ tách page khi một bên ghi.
 - Shared memory không tự cung cấp đồng bộ hay bảo đảm nghiệp vụ.
 - Ghi vào mapping không tự chứng minh dữ liệu đã bền vững trên thiết bị.
 
@@ -47,8 +50,14 @@ Ngoài ra cần quản lý vòng đời đối tượng chia sẻ, quyền truy 
 
 **Copy-on-write làm `fork` miễn phí?** Không. Nó trì hoãn một phần chi phí; tạo bảng trang, quản lý tiến trình và các lần ghi vẫn có chi phí.
 
+**Hai process đọc cùng page code của thư viện có cần hai bản vật lý?** Không nhất thiết. Chúng có thể cùng map một page chỉ đọc; nếu private COW cho phép ghi, lần ghi sẽ tạo bản riêng cho process ghi.
+
 **Hai process cùng map một vùng thì không cần lock?** Sai nếu có truy cập xung đột; vẫn cần giao thức đồng bộ.
 
 ## Đọc tiếp
 
 Các chủ đề về [process và system call](/vi/notes/operating-system/process-model/) sẽ nối cơ chế bộ nhớ với vòng đời tiến trình.
+
+## Nguồn đối chiếu
+
+OSTEP, “The VAX/VMS Virtual Memory System,” §23.5, PDF trang 274, dùng page thư viện dùng chung và `fork`/`exec` để minh họa COW. Phần mô tả không xem các lựa chọn ánh xạ của một loader cụ thể là quy tắc bắt buộc cho mọi hệ điều hành.

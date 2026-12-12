@@ -9,12 +9,14 @@ seriesOrder: 5
 tags: ["branch-and-bound", "optimization", "knapsack", "pruning"]
 description: "Khác quay lui liệt kê ở mục tiêu tối ưu và chứng minh cận loại nhánh an toàn."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Ta đã tìm được cách xếp hàng vào ba lô có giá trị 12. Nếu bỏ vật đầu tiên, ngay cả cận lạc quan cho nhánh đó cũng chỉ đạt 11. Vì vậy, ta có thể dừng xét nhánh dù bên trong vẫn có cách xếp hợp lệ. Đây là bước mở rộng từ quay lui sang nhánh cận.
 
 Quay lui bỏ nhánh không có nghiệm hợp lệ. Nhánh cận còn bỏ nhánh không thể cải thiện nghiệm tốt nhất đã biết, gọi là `incumbent`. Với bài tối đa hóa, cần cận trên cho **mọi** nghiệm hoàn tất từ trạng thái hiện tại. Cận phải lạc quan: có thể quá cao và bỏ lỡ cơ hội cắt, nhưng không được thấp hơn nghiệm tốt nhất trong nhánh.
+
+Chiều của cận phụ thuộc mục tiêu. Tối đa hóa cần **cận trên** vì nghiệm trong nhánh không thể vượt quá cận ấy; tối thiểu hóa cần **cận dưới** vì nghiệm hoàn tất không thể thấp hơn cận. Khi chỉ cần một nghiệm tối ưu, có thể cắt khi cận đã bằng incumbent; nếu cần liệt kê mọi nghiệm tối ưu, phải giữ nhánh có thể đạt cùng incumbent.
 
 ## Nới lỏng bài toán để có cận trên
 
@@ -31,6 +33,16 @@ Cho `W=5` và các vật `(weight,value)` là `(3,8),(3,7),(2,4)`, có tỷ lệ
 Sau khi đã có incumbent 12, xét nhánh bỏ vật 1. Vật 2 và 3 vừa đủ sức chứa, cho giá trị 11; cận của nhánh này là 11. Vì `11<=12`, không nghiệm trong nhánh này có thể cải thiện incumbent, nên ta cắt được nó. Thứ tự này minh họa quyết định tìm kiếm hợp lệ: trước hết có nghiệm 12, sau đó dùng cận để loại nhánh còn lại.
 
 Nếu dùng `<=`, thuật toán đang tìm một giá trị tối ưu hoặc một nghiệm tối ưu. Nếu yêu cầu liệt kê **mọi** nghiệm tối ưu, nhánh có cận bằng incumbent vẫn có thể chứa nghiệm đồng hạng và không được bỏ theo cùng điều kiện.
+
+## Đổi chiều mục tiêu: cận dưới cho số mệnh giá
+
+VNOI minh họa nhánh cận bằng bài toán chọn các mệnh giá dương, được dùng lặp lại, sao cho tổng đúng bằng `S` với số tờ ít nhất. Một nghiệm đã đạt tổng `S` cho ta incumbent hợp lệ. Nếu trạng thái hiện tại còn tổng nhỏ hơn `S`, mọi cách hoàn tất phải thêm ít nhất một tờ; do đó `số_tờ_đã_chọn + 1` là cận dưới cho số tờ của mọi nghiệm trong nhánh. Cận này có thể còn lạc quan nếu phần tiền còn thiếu cần nhiều tờ hơn.
+
+Giả sử mệnh giá là `[10,20,50]`, `S=100`, và ta đã có incumbent gồm 4 tờ: `[10,20,20,50]`. Ở tiền tố `[10,20,20]`, tổng mới là 50 và đã chọn 3 tờ. Cần ít nhất một tờ nữa nên cận dưới là 4: nhánh này không thể **cải thiện** incumbent. Nếu chỉ cần một nghiệm tối ưu thì có thể cắt; nếu muốn liệt kê mọi nghiệm tối ưu thì phải giữ lại vì nó có thể hoàn tất thành nghiệm 4 tờ. Với tiền tố `[10,10,10,10]`, tổng là 40 và cận dưới là 5, lớn hơn incumbent 4; nhánh này không thể tạo thêm nghiệm tối ưu 4 tờ nên cắt được kể cả khi liệt kê mọi nghiệm tối ưu.
+
+Mã VNOI dùng cận đơn giản hơn: khi tổng còn thiếu, nó chỉ tiếp tục nếu số tờ hiện tại nhỏ hơn số tờ incumbent. Nhờ tổng chưa đạt và mệnh giá dương, trạng thái đang thiếu phải dùng ít nhất thêm một tờ; cận `số_tờ_đã_chọn + 1` ở trên chặt hơn và giúp nhận diện thêm các nhánh có thể bỏ. Để mỗi tổ hợp chỉ xuất hiện một lần dù được dùng lại mệnh giá, nguồn chọn chỉ số mệnh giá không giảm. Cách cắt tổng vượt `S` và lập luận cần thêm tờ đều dựa vào mệnh giá dương; số 0 hoặc số âm làm thay đổi các bảo đảm này.
+
+Ví dụ này cho thấy nhánh cận không gắn riêng với ba lô hay bài tối đa hóa. Điều cần thiết là một nghiệm khả thi làm incumbent và một cận có chứng minh cho mọi phần mở rộng của trạng thái.
 
 ```note-visualization
 {"id":"knapsack-branch-bound","preset":"normal"}
@@ -66,3 +78,5 @@ Số thực tạo thêm một rủi ro đúng đắn. Cận thật 12,0001 bị 
 **1.** Cận gốc của ví dụ là bao nhiêu? **2.** Nếu nhánh chứa nghiệm 12 nhưng hàm cận trả 10 và incumbent là 11 thì sao? **3.** Cận hợp lệ nhưng rất cao ảnh hưởng gì?
 
 **Giải thích:** cận gốc bằng `8+14/3=12⅔`: lấy trọn vật đầu rồi lấy 2/3 vật thứ hai theo bài toán nới lỏng. Cận sai 10 làm bỏ nhánh tối ưu và có thể báo 11, nên đây là lỗi tính đúng chứ không chỉ giảm chất lượng tìm kiếm. Cận quá cao vẫn an toàn nhưng ít cắt được; thuật toán có thể duyệt gần toàn cây. Khi xem một cận mới, cần kiểm tra trước tính lạc quan rồi mới đo khả năng giảm công việc.
+
+*Đọc thêm: [VNOI Wiki — Đệ quy và Thuật toán quay lui](https://github.com/VNOI-Admin/vnoi_wiki/blob/master/algo/basic/backtracking.md) có ví dụ nhánh cận tối thiểu số mệnh giá; bài này mở rộng ví dụ đó để đối chiếu cận dưới với cận trên của ba lô.*

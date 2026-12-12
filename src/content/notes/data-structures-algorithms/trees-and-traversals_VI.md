@@ -8,8 +8,13 @@ series: "DSA cơ bản"
 seriesOrder: 15
 tags: ["tree", "traversal", "dfs", "bfs", "go"]
 description: "Nút, cạnh, chiều cao, preorder/inorder/postorder và duyệt theo tầng."
+sources:
+  - title: "Binary Trees I — MIT 6.006, Spring 2020, Lecture 6"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/376714cc85c6c784d90eec9c575ec027_MIT6_006S20_lec6.pdf"
+  - title: "Binary Search Trees — CMU 15-122, Fall 2014, Recitation 12"
+    url: "https://www.cs.cmu.edu/afs/cs/academic/class/15122-n14/www/recitations/rec12/rec12.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một thư mục chứa thư mục con; một biểu thức có các phép toán con; một cây tìm kiếm chia các khóa thành hai miền. Những cấu trúc này đều có thể được xử lý bằng câu hỏi “đã xử lý các con chưa, và lúc nào xử lý cha?”. Lựa chọn thời điểm ấy tạo ra các phép duyệt khác nhau.

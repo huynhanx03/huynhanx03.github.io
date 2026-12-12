@@ -9,7 +9,7 @@ seriesOrder: 32
 tags: ["string", "suffix-array", "lcp", "kasai"]
 description: "Build ranks in doubling rounds, compute LCP in linear time, and search a suffix interval."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 In banana, suffix ana precedes anana because it ends after their shared ana. Sorting suffixes by reading characters each time repeatedly compares long common prefixes. Doubling replaces previously classified segments with ranks, so each comparison in the next round uses just two numbers.
@@ -67,9 +67,17 @@ For position[i]>0, set j=sa[position[i]−1], continue comparing from h, save th
 
 The reused value is a **lower bound**, not a claim that every next LCP equals h−1. Continue extending it; omitting that comparison loses longer matches.
 
+### RMQ answers LCP queries for arbitrary suffixes
+
+If suffix rank x precedes suffix rank y, x<y, their LCP equals the minimum value in `lcp[x+1..y]`. Every adjacent suffix pair between the endpoints must preserve their shared prefix; conversely, the endpoints' common prefix survives across every adjacent pair in the interval. With half-open ranges, query the minimum over `[x+1,y+1)`.
+
+In banana, suffix at position 3 (`ana`) has rank 1 and suffix at position 1 (`anana`) has rank 2; RMQ over `lcp[2..2]` returns 3. A sparse table gives O(1) queries after O(n log n) preprocessing and space; a segment tree uses O(n) space and answers in O(log n). There is no need to build a full suffix tree just for this LCP query.
+
 ## Answering questions with SA and LCP
 
 Maximum LCP gives the longest repeated substring. If X occurs at two suffixes, all suffixes starting X lie in one interval, so some adjacent pair has LCP at least |X|. Conversely, an LCP of k proves two occurrences of a length-k substring. These directions explain why adjacent pairs suffice instead of O(n²) pairs.
+
+SA and LCP also count distinct substring contents. Suffix `sa[r]` has `n−sa[r]` nonempty prefixes. Among them, `lcp[r]` have appeared earlier: suffixes sharing a prefix form a contiguous lexicographic interval, so the immediate predecessor has the longest shared prefix among earlier suffixes. Therefore this suffix contributes `n−sa[r]−lcp[r]` new contents. Summing gives `n(n+1)/2 − Σlcp[r]`. Banana has 21 position-based substrings and total LCP 6, hence 15 distinct contents.
 
 Banana's maximum 3 gives ana at positions 3 and 1; they may overlap. Nonoverlapping repeats require a positional condition. Counting distinct contents is another query, not the maximum LCP.
 
@@ -80,9 +88,11 @@ For a pattern p, binary-search the two boundaries of suffixes with prefix p. A b
 1. Why does position 5's first-round pair contain −1 for banana?
 2. What is its adjacent LCP array and longest repeated substring?
 3. Is doubling with sort.Slice every round O(n log n)?
+4. Which LCP range answers the query between banana suffixes starting at positions 1 and 3?
+5. How many distinct substring contents does banana have?
 
-**Answers:** (1) There is no second symbol; the sentinel puts a before ana/anana. (2) [0,1,3,0,0,2], yielding ana of length 3. (3) No: O(log n) rounds times O(n log n) sorting gives O(n log²n). Counting/radix sorting ranks yields O(n log n).
+**Answers:** (1) There is no second symbol; the sentinel puts a before ana/anana. (2) [0,1,3,0,0,2], yielding ana of length 3. (3) No: O(log n) rounds times O(n log n) sorting gives O(n log²n). Counting/radix sorting ranks yields O(n log n). (4) Their ranks are 1 and 2, so query `min(lcp[2..2])=3`. (5) `6·7/2−(1+3+0+0+2)=15`.
 
 ## References
 
-[Kasai et al. — Linear-Time Longest-Common-Prefix Computation in Suffix Arrays](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) explains linear LCP computation. [VNOI — Suffix Array](https://wiki.vnoi.info/algo/string/suffix-array) presents construction methods for practice.
+[CMU 15-451 — Suffix Arrays](https://www.cs.cmu.edu/~15451-f20/LectureNotes/suffix-arrays.pdf) explains doubling and proves Kasai's algorithm; [University of Helsinki, Lecture 9 — Suffix Array](https://www.cs.helsinki.fi/u/tpkarkka/teach/14-15/SPA/lecture09-2x4.pdf) covers pattern search, distinct substrings, and RMQ over LCP. [Kasai et al. — Linear-Time Longest-Common-Prefix Computation in Suffix Arrays](https://doi.org/10.1007/3-540-48194-x_17) is the original paper on linear LCP computation. [VNOI — Suffix Array](https://wiki.vnoi.info/algo/string/suffix-array) presents construction methods for practice.

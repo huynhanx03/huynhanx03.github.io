@@ -9,7 +9,7 @@ seriesOrder: 1
 tags: ["number-theory", "modulo", "gcd", "binary-exponentiation"]
 description: "Nền tảng tính toán số nguyên: đồng dư, gcd/extended gcd và lũy thừa nhanh."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một bài đếm yêu cầu trả kết quả modulo 7. Thay vì lưu cả một số khổng lồ, ta chỉ giữ một trong bảy phần dư. Cách làm này hữu ích vì cộng và nhân vẫn cho phần dư đúng khi thực hiện trên các đại diện nhỏ. Tuy nhiên, phép chia không tự đi theo quy tắc ấy: muốn chia, ta phải kiểm tra thêm điều kiện.
@@ -23,6 +23,8 @@ Viết `a≡b (mod m)` nghĩa là `m` chia hết `a-b`, với `m>0`. Chẳng h�
 Nhờ đó có thể lấy modulo sau mỗi bước của một tổng/tích dài. Nhưng phải tính được phép cộng hoặc nhân trung gian trước. Nếu `a+b` hay `a*b` tràn `int64`, phép `%m` sau đó không sửa lại kết quả toán học đã mất. Modulus và miền giá trị là một phần của hợp đồng thuật toán, không chỉ là lựa chọn kiểu dữ liệu lúc cuối.
 
 Trong Go, `%` là phép lấy số dư và số dư âm có thể xuất hiện. Ví dụ `-3%7=-3`; đại diện tương ứng trong `[0,7)` là 4. Để chuẩn hóa khi `m>0`, tính `r := a % m`, rồi nếu `r<0` thì `r+=m`. Sau bước đầu, r nằm giữa `-(m-1)` và `m-1`, nên chỉ cần cộng m một lần. Cách này cũng tránh việc cộng m vào a rất lớn trước khi lấy dư.
+
+Phép cộng, nhân và lũy thừa giữ đồng dư, nhưng phép **khử** một thừa số cần cẩn thận. Từ `ac≡bc (mod m)`, đặt `d=gcd(c,m)`: ta luôn suy ra `a≡b (mod m/d)`. Chỉ khi `d=1` mới khử c mà vẫn giữ nguyên modulo m; khi đó c có nghịch đảo modulo m. Ví dụ `2≡8 (mod 6)` cho phép chia hai vế cho 2 để được `1≡4 (mod 3)`, nhưng không modulo 6.
 
 ```note-visualization
 {"id":"normalize-modulo","preset":"normal"}
@@ -50,7 +52,7 @@ func GCD(a, b int64) int64 {
 
 Hàm chọn gcd không âm và cho `gcd(0,0)=0` theo quy ước. Với đầu vào âm, vòng lặp vẫn dựa trên cùng đẳng thức chia dư, rồi chuẩn hóa dấu ở kết quả. Tuy nhiên, trị tuyệt đối của giá trị nhỏ nhất `int64` không biểu diễn được bằng `int64`. API cần giới hạn miền, dùng kiểu không âm phù hợp hoặc xử lý riêng trường hợp ấy; dòng `return -a` không giải được toàn miền signed 64-bit.
 
-Số dư giảm dần nên thuật toán dừng. Mạnh hơn, sau một số bước hằng số, kích thước số nhỏ giảm ít nhất một nửa; vì vậy có `O(log min(|a|,|b|))` bước khi cả hai khác 0. Bản lặp dùng `O(1)` bộ nhớ. Đây là số bước số học; nếu số có hàng nghìn bit, chi phí mỗi phép chia còn phụ thuộc độ dài bit.
+Số dư giảm dần nên thuật toán dừng. Với hai số dư liên tiếp `r_i,r_{i+1}`, số kế tiếp `r_{i+2}=r_i mod r_{i+1}`; sau tối đa hai bước, số dư nhỏ hơn giảm ít nhất một nửa. Vì vậy có `O(log min(|a|,|b|))` bước khi cả hai khác 0. Bản lặp dùng `O(1)` bộ nhớ. Đây là số bước số học; nếu số có hàng nghìn bit, chi phí mỗi phép chia còn phụ thuộc độ dài bit.
 
 ## Giữ lại các hệ số: Extended Euclid
 
@@ -68,13 +70,14 @@ Muốn tính `3^13 mod 7`, không cần nhân 3 mười ba lần. Vì `13=8+4+1`
 
 ```go
 func PowMod(a, e, m int64) int64 {
+    if m <= 0 || e < 0 { panic("PowMod requires m > 0 and e >= 0") }
     result := int64(1 % m)
     a %= m
     if a < 0 { a += m }
     for e > 0 {
         if e&1 == 1 { result = result * a % m }
-        a = a * a % m
         e >>= 1
+        if e > 0 { a = a * a % m }
     }
     return result
 }
@@ -82,7 +85,7 @@ func PowMod(a, e, m int64) int64 {
 
 Trước vòng lặp, result là 1 theo modulo m. Mỗi bước xét bit thấp của e. Nếu bit ấy bằng 1, chuyển một thừa số a sang result; sau đó bình phương a và chia đôi e. Bất biến là `result·a^e ≡ a_ban_đầu^e_ban_đầu (mod m)`. Với e chẵn, chỉ thay `a^e` bằng `(a²)^(e/2)`; với e lẻ, tách thêm một a trước khi làm vậy. Khi e về 0, result là đáp án.
 
-Hàm yêu cầu `m>0`, `e>=0` và mọi phép nhân `int64` trung gian không tràn. Nếu modulus lớn, cần nhân modulo an toàn hoặc `math/big`. Mũ 0 trả `1 mod m`, nên với m=1 kết quả là 0. Mũ âm đòi hỏi nghịch đảo của a và phải xử lý riêng, không thể truyền thẳng vào vòng lặp này.
+Hàm kiểm tra `m>0`, `e>=0` và giả định mọi phép nhân `int64` trung gian không tràn. Nếu modulus lớn, cần phép nhân modulo an toàn hoặc `math/big`. Vòng lặp chỉ bình phương khi còn bit mũ để xử lý; điều đó tránh một phép nhân thừa ở bước cuối. Mũ 0 trả `1 mod m`, nên với m=1 kết quả là 0. Mũ âm đòi hỏi nghịch đảo của a và phải xử lý riêng, không thể truyền thẳng vào vòng lặp này. `math/big.Int.Exp` hỗ trợ số lớn, nhưng không chạy constant-time nên không dùng như primitive bảo vệ số mũ bí mật.
 
 ```note-visualization
 {"id":"binary-power","preset":"normal"}
@@ -98,6 +101,6 @@ Có một lượt cho mỗi bit, nên với e dương thời gian là `O(log e)`
 
 **Giải thích:** (1) `252=2·105+42`, `105=2·42+21`, `42=2·21`; gcd là 21 và `21=5·105-2·252`. (2) Các bit 0,2,3 bật, chọn các lũy thừa 1,4,8; tích phần dư là 24, dư 3. (3) Không: 1 và 4 chênh 3, không phải bội 6. Sau khi chia phải đổi modulus phù hợp hoặc dùng nghịch đảo khi tồn tại; 2 không có nghịch đảo modulo 6.
 
-## Tài liệu đọc tiếp
+## Tài liệu
 
-[MIT 18.781 — lecture notes](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/pages/lecture-notes/) có các bài giảng về divisibility, Euclid và congruences. Bài [nghịch đảo và CRT](/vi/notes/data-structures-algorithms/modular-inverse-crt/) nối hệ số Bézout với phép chia và ghép phần dư.
+[MIT 18.781, Lecture 2](https://www.ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/0ddadd3b4c7f386b2ae48a28b6f5ab47_MIT18_781S12_lec2.pdf) giải thích thuật toán Euclid, tính dừng và hệ số Bézout; [Lecture 3](https://www.ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/88c21fe8362832addd5a7c3a46671d6c_MIT18_781S12_lec3.pdf) phát biểu các quy tắc đồng dư và điều kiện khử. [MIT 6.042J, Recitation 5](https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-fall-2010/a03580fed17b49e312157151e4a8602d_MIT6_042JF10_rec05_sol.pdf) minh họa bình phương lặp. [Go specification](https://go.dev/ref/spec#Integer_operators) quy định dấu số dư và hành vi tràn số nguyên; [`math/big.Int.Exp`](https://pkg.go.dev/math/big#Int.Exp) là lựa chọn cho số lớn, kèm lưu ý không constant-time. Bài [nghịch đảo và CRT](/vi/notes/data-structures-algorithms/modular-inverse-crt/) nối Bézout với phép chia và ghép phần dư.

@@ -3,7 +3,7 @@ title: "Kernel module, driver và thiết bị Linux"
 category: "Operating System"
 tags: ["linux", "kernel", "driver", "module"]
 description: "Phân biệt driver built-in và module, theo dõi thiết bị từ kernel tới /dev, và xử lý module theo cách có thể kiểm chứng."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/linux-kernel-modules-and-devices"
 ---
 
@@ -19,9 +19,19 @@ Tên như `/dev/nvme0n1` và `/dev/sda` phản ánh cách kernel nhận diện t
 
 Tên `/dev/sdX` không chứng minh thiết bị bên dưới là phần cứng SCSI cổ điển. Linux dùng lớp SCSI chung cho nhiều thiết bị lưu trữ. Một thiết bị USB storage thường gửi lệnh SCSI được đóng gói qua USB; driver USB storage làm cầu nối giữa hai subsystem. Ổ SATA có thể được đưa vào cùng lớp qua `libata`, nơi chuyển yêu cầu SCSI từ lớp trên thành lệnh ATA cho thiết bị SATA. Vì vậy cây trong `/sys` có thể lần từ block device qua SCSI tới USB hoặc SATA. Xem [libATA SCSI translation](https://docs.kernel.org/driver-api/libata.html#libata-scsi-translation-emulation).
 
-Ở mức khái niệm, subsystem SCSI có ba lớp: driver lớp thiết bị (như `sd` cho disk hoặc `sr` cho optical media), lớp trung gian quản lý và định tuyến lệnh, rồi driver host adapter/phần cứng. Tách lớp giúp cùng một loại thao tác lưu trữ hoạt động trên nhiều bus và controller. Lệnh `lsscsi` có thể cho thấy host, bus, target và logical unit; `lsusb` giúp quan sát phía USB.
+SCSI vừa là bộ lệnh vừa có thể được truyền qua nhiều transport; nó không đồng nghĩa với một loại cáp hay bus duy nhất. Subsystem Linux thường được giải thích bằng ba tầng:
 
-Phần lớn ứng dụng dùng đường dẫn block thông thường như `/dev/sda`. Một số thiết bị còn có generic SCSI interface `/dev/sg*`, cho phép chương trình userspace gửi lệnh SCSI trực tiếp khi cần thao tác đặc thù. Đây là giao diện chuyên dụng, không phải cách đọc/ghi file thông thường.
+| Tầng | Việc chính | Ví dụ |
+| --- | --- | --- |
+| Upper layer | Cung cấp giao diện theo lớp thiết bị cho phần còn lại của kernel | `sd` cho disk block, `sr` cho CD/DVD, `sg` cho lệnh SCSI tổng quát |
+| Midlayer | Theo dõi host/bus/device, định tuyến command và quản lý queue, error handling, power management | SCSI midlayer |
+| Lower/transport | Nói với controller/transport cụ thể và nhận kết quả | SCSI HBA, USB storage path, hoặc đường ATA qua `libata` |
+
+Với disk USB, một yêu cầu đọc đi từ block interface tới driver disk `sd`, qua midlayer rồi được đưa qua USB storage và USB host stack tới thiết bị; dữ liệu trả về đi ngược lên. Thiết bị có thể mang SCSI command set qua USB mà không phải phần cứng SCSI cổ điển. Với disk SATA, lớp trên vẫn có thể phát yêu cầu SCSI chung; `libata` dịch chúng sang lệnh ATA mà thiết bị hiểu. Lớp trên vì vậy tái sử dụng được dù transport và ngôn ngữ thiết bị khác nhau.
+
+Lệnh `lsscsi` có thể hiện địa chỉ `host:channel:target:LUN`; đó là vị trí trong góc nhìn subsystem SCSI, không phải major/minor number hay định danh bền vững. `lsusb` giúp quan sát phía USB. Tên `/dev/sdX` được gán theo thứ tự/kernel topology, nên dùng UUID hoặc symlink nhận dạng khi cần cấu hình lưu trữ bền.
+
+Phần lớn ứng dụng dùng đường dẫn block thông thường như `/dev/sda`; chúng không cần biết command SCSI. Một thiết bị có thể có thêm `/dev/sg*`, cho phép chương trình userspace gửi command SCSI tổng quát. Ví dụ, đọc nội dung đĩa quang có thể dùng giao diện lớp `sr`, trong khi phần mềm chuyên dụng có thể gửi command ghi đĩa qua giao diện `sg`. Hai node là hai cách truy cập cùng thiết bị, không phải hai thiết bị vật lý. Giao diện `sg` bỏ qua một số lớp tiện ích cấp cao nên chỉ công cụ hiểu giao thức mới nên dùng; nó không phải đường thay thế để `cat` đọc file thông thường.
 
 ## Module và dependency
 
@@ -43,8 +53,13 @@ Không tự xóa node `/dev` để “sửa driver”: udev có thể tạo lạ
 
 **Thấy node trong `/dev` chứng minh ổ đĩa đã mount?** Không; cần kiểm tra filesystem và mount table.
 
-**Ổ `/dev/sda` nhất thiết là ổ SCSI thật?** Không; SATA và USB storage cũng có thể được trình bày qua lớp SCSI của Linux.
+**Ổ `/dev/sda` nhất thiết là ổ SCSI thật?** Không; tên này phản ánh giao diện/kernel path, còn SATA và USB storage cũng có thể được trình bày qua lớp SCSI.
 
 ## Đọc tiếp
 
 Thiết bị block thường đi qua device mapper, LVM hoặc lớp filesystem trước khi ứng dụng đọc file.
+
+## Nguồn
+
+- Brian Ward, *How Linux Works*, 3rd ed., chương 3, tr. 62–67: host/bus/target/LUN, tầng SCSI, USB/SATA translation, `libata`, generic SCSI và nhiều giao diện cho cùng một thiết bị.
+- [Linux kernel: SCSI Interfaces Guide](https://docs.kernel.org/driver-api/scsi.html) và [libATA documentation](https://docs.kernel.org/driver-api/libata.html).

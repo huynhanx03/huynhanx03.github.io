@@ -6,7 +6,7 @@ description: "Theo dõi cách kernel chuyển CPU giữa các luồng thực thi
 sources:
   - title: "Intel: Hyper-Threading Technology Architecture and Microarchitecture"
     url: "https://www.intel.com/content/dam/www/public/us/en/documents/research/2002-vol06-iss-1-intel-technology-journal.pdf"
-updated: 2026-10-17
+updated: 2026-10-27
 translationKey: "operating-system/context-switch-and-process-state"
 ---
 
@@ -21,6 +21,10 @@ Trạng thái kiến trúc có thể mở rộng khi ISA thêm tập thanh ghi m
 ## Điều gì được chuyển?
 
 Ở một điểm chuyển hợp lệ, kernel lưu program counter, stack pointer, thanh ghi và các trạng thái kiến trúc cần thiết vào cấu trúc thread. Sau đó kernel đổi sang stack và trạng thái của thread đích rồi tiếp tục thực thi. Tùy thiết kế, việc đổi không gian địa chỉ có thể đổi page-table root và làm mất một phần lợi ích của TLB/cache; nhiều kiến trúc có hỗ trợ giảm chi phí này.
+
+Ví dụ cấu trúc `proc` của xv6 trong OSTEP giữ riêng trường `context` cho trạng thái register khi dừng/khởi động lại và trường `tf` trỏ tới trap frame của lần interrupt hiện tại. Cùng cấu trúc còn theo dõi state, PID, parent, kernel stack và file đang mở. Đây là ví dụ thiết kế để thấy saved CPU state là một phần trong metadata process; nó không quy định mọi kernel phải có hai cấu trúc hay tên trường giống nhau.
+
+Trace timer-interrupt trong sách có hai lần lưu khác nhau. Khi ngắt tới, CPU chuyển vào kernel và lưu trạng thái user cần để có thể quay lại, trong ví dụ là trên kernel stack của process đang chạy. Nếu scheduler chọn process khác, mã `swtch` còn lưu register context kernel của A vào cấu trúc process, nạp context kernel của B và đổi kernel stack. Đường return-from-trap sau đó khôi phục trạng thái user của B. Tách hai bước giúp thấy interrupt vào kernel chưa tự nó là context switch; chi tiết lưu nào do CPU làm và mã kernel làm phụ thuộc kiến trúc.
 
 Interrupt timer có thể đưa CPU vào kernel để scheduler quyết định tiếp tục hay đổi thread. Chuyển sang kernel mode nhưng vẫn chạy cùng thread là system call/interrupt entry, chưa chắc đã là context switch. Context switch thường xảy ra khi kernel chọn một thread khác.
 
@@ -49,3 +53,9 @@ Muốn ước lượng system-call overhead, lặp một syscall nhỏ rồi chi
 ## Đọc tiếp
 
 Scheduler quyết định runnable thread nào được chạy dựa trên mục tiêu latency, fairness và throughput.
+
+## Nguồn đối chiếu
+
+- *Operating Systems: Three Easy Pieces*, chương 4, phần “Data Structures” (trang chương 7–8; PDF trang 52–53), minh họa `context`, `tf`/trap frame và các metadata khác trong cấu trúc process của xv6.
+- *Operating Systems: Three Easy Pieces*, chương 6 §§6.3–6.4 (trang chương 8–11; PDF trang 76–79), phân biệt trạng thái user do trap phần cứng lưu với context kernel do mã switch lưu, và nhắc rằng interrupt/trap lồng nhau tạo bài toán đồng bộ trong kernel.
+- *Operating Systems: Three Easy Pieces*, chương 26, phần mở đầu (PDF được cung cấp trang 284–285), đối chiếu trạng thái riêng của thread với address space chung và việc chuyển thread trong cùng process.

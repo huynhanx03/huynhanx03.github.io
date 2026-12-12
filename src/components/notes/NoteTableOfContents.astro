@@ -1,0 +1,45 @@
+---
+import { numberNoteSections } from '../../lib/notes/section-numbering.mjs';
+
+interface Props {
+  headings: { depth: number; slug: string; text: string }[];
+  label: string;
+}
+
+const { headings, label } = Astro.props;
+const numbered = numberNoteSections(headings);
+type Heading = (typeof numbered)[number];
+const sections: (Heading & { children: Heading[] })[] = [];
+for (const heading of numbered) {
+  if (heading.outlineDepth === 2) sections.push({ ...heading, children: [] });
+  else sections.at(-1)?.children.push(heading);
+}
+---
+
+{sections.length > 0 && (
+  <nav class="note-toc" aria-label={label}>
+    <p class="toc-label">{label}</p>
+    <ol role="list">
+      {sections.map((section) => (
+        <li>
+          <a href={`#${section.slug}`}>
+            <span class="note-section-number" data-section-number={section.number} aria-hidden="true" data-pagefind-ignore />
+            <span>{section.text}</span>
+          </a>
+          {section.children.length > 0 && (
+            <ol role="list">
+              {section.children.map((child) => (
+                <li>
+                  <a href={`#${child.slug}`}>
+                    <span class="note-section-number" data-section-number={child.number} aria-hidden="true" data-pagefind-ignore />
+                    <span>{child.text}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          )}
+        </li>
+      ))}
+    </ol>
+  </nav>
+)}

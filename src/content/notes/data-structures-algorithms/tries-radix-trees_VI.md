@@ -9,12 +9,14 @@ seriesOrder: 8
 tags: ["trie", "radix-tree", "prefix-search", "unicode"]
 description: "Tìm kiếm tiền tố, đánh dấu kết thúc từ và nén các đường chỉ có một con."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một danh bạ có `an`, `and`, `ant`. Khi người dùng gõ `an`, cả ba tên cùng có một tiền tố. Hash table tìm khóa đầy đủ tốt nhưng không tự gom chúng theo tiền tố; trie dùng chính đường đi qua từng ký hiệu của khóa để chia sẻ phần đầu ấy.
 
-Với khóa dài L ký hiệu, tìm/chèn/xóa đi qua O(L) cạnh trong trie thường, nếu chọn một con có chi phí hằng số; dùng map cho con thường cho chi phí kỳ vọng tương ứng. Tổng số khóa không trực tiếp quyết định độ dài một đường, nhưng bộ nhớ và lượng kết quả truy vấn tiền tố vẫn có thể lớn.
+Với khóa dài L ký hiệu, tìm/chèn/xóa trong trie thường đi qua O(L) cạnh nếu chọn con có chi phí hằng số; map con cho cận kỳ vọng tương ứng. Radix tree bỏ qua các đoạn đường đơn nhưng vẫn phải so sánh tổng cộng tối đa L ký hiệu trên đường truy vấn, nên lookup không bỗng thành O(1). Tổng số khóa không trực tiếp quyết định độ dài một đường, nhưng bộ nhớ và lượng kết quả truy vấn tiền tố vẫn có thể lớn.
+
+Nếu có k khóa phân biệt với tổng cộng S ký hiệu, trie thường có thể cần tới O(S) node vì mỗi tiền tố phân biệt cần một node. Radix tree gộp các đoạn không rẽ, nên số node nhánh và node kết thúc thường là O(k); nhãn cạnh vẫn có thể chiếm O(S) ký hiệu nếu được lưu thành bản sao. Tham chiếu các lát cắt của khóa gốc có thể giảm phần ký hiệu bị lặp nhưng giữ các khóa nguồn sống lâu hơn. Map, con trỏ và vùng nhớ cấp phát riêng vẫn có overhead mà ký hiệu O không thể hiện.
 
 ## Một node là một tiền tố, chưa chắc một từ
 
@@ -87,7 +89,9 @@ Khi xóa làm một node không terminal chỉ còn một con, có thể nối n
 
 ## Truy vấn tiền tố còn phải trả kết quả
 
-Theo đường prefix để tới node hoặc vị trí trong một cạnh radix. Sau đó duyệt các nhánh dưới nó để xuất khóa. Chi phí không chỉ O(L_prefix): nếu prefix rỗng và từ điển có rất nhiều từ, còn phải duyệt/xuất lượng dữ liệu ấy. Autocomplete giới hạn số kết quả cần thêm chính sách thứ tự/ưu tiên phù hợp.
+Theo đường prefix để tới node hoặc vị trí trong một cạnh radix. Prefix có thể kết thúc giữa nhãn cạnh mà vẫn khớp: nếu trie chỉ có khóa `testing`, truy vấn prefix `testi` khớp năm ký hiệu đầu của cạnh `testing`, nên khóa ấy thuộc kết quả. Tra cứu khóa chính xác `testi` phải trả về không tìm thấy vì chưa đi hết nhãn và chưa tới node terminal. Ngược lại, prefix `testx` không khớp vì sai ngay trong nhãn.
+
+Sau khi tìm đúng vị trí, duyệt các nhánh dưới nó để xuất khóa. Nếu duyệt v node và trả r khóa có tổng cộng B ký hiệu, chi phí còn có O(v+B), cộng chi phí chọn/sắp các nhánh con. Vì vậy truy vấn không chỉ tốn O(L_prefix): prefix rỗng có thể yêu cầu xuất cả từ điển. Autocomplete giới hạn số kết quả cần thêm chính sách thứ tự/ưu tiên phù hợp.
 
 Map con Go không có thứ tự duyệt xác định, nên DFS trie dùng map chưa tự cho thứ tự từ điển ổn định. Cần sắp các ký hiệu con hoặc dùng cấu trúc con có thứ tự; tính thêm chi phí đó. Thứ tự code point cũng chưa tự là thứ tự sắp tên theo ngôn ngữ của người dùng.
 
@@ -96,3 +100,5 @@ Map con Go không có thứ tự duyệt xác định, nên DFS trie dùng map c
 **1.** Tìm `te` trong trie {to,tea,ten} có thành công không? **2.** Xóa tea tháo những node nào? **3.** Chèn test vào cạnh testing đặt terminal ở đâu?
 
 **Giải thích:** Lookup tiền tố thành công vì có đường t,e; lookup khóa thất bại nếu node e chưa End. Xóa tea bỏ End và tháo a, giữ e vì còn n và giữ t vì còn các từ khác. Radix cần tách cạnh tại test và bật terminal ở node tách, giữ phần ing đi tới khóa testing. Cả ba câu đều yêu cầu phân biệt “đường tồn tại” với “một khóa kết thúc ở đây”.
+
+Đọc thêm: [University of Waterloo CS240E Module 6 — Compressed Tries](https://student.cs.uwaterloo.ca/~cs240e/w25/modules/module06.pdf) trình bày nén đường một con, tìm kiếm tiền tố/khóa và chi phí theo độ dài khóa; [Go specification — for statements with range](https://go.dev/ref/spec#For_statements) quy định `range` trên string giải mã UTF-8 thành rune và xử lý byte lỗi; [Go Blog — Text normalization](https://go.dev/blog/normalization) giải thích vì sao cùng văn bản hiển thị có thể có nhiều cách mã hóa.

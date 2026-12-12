@@ -3,7 +3,7 @@ title: "Virtual memory in VMs: nested paging, ballooning, and overcommit"
 category: "Operating System"
 tags: ["virtualization", "memory", "paging", "hypervisor"]
 description: "Trace guest addresses through the hypervisor to host RAM and understand how memory is shared among virtual machines."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/vm-memory-virtualization"
 ---
 
@@ -14,6 +14,10 @@ A guest OS behaves as if it manages its own physical RAM, but the hypervisor mus
 In an older model, the hypervisor could maintain shadow page tables that combine guest and host mappings for the CPU. Guest page-table updates had to be monitored and reflected, which added overhead.
 
 Modern hardware commonly supports nested paging (called EPT or NPT depending on the vendor), allowing the MMU to coordinate both translation stages. This reduces some traps but increases the number of page-table lookups on a TLB miss; CPUs cache translation results to reduce the cost. Names, limits, and performance depend on the architecture.
+
+We can estimate a cold path to see why the TLB matters. Assume the guest uses a four-level page table and EPT also has four levels. Translating a guest virtual address reads four guest page-table entries; each entry is at a guest-physical address, so each requires an EPT walk (four EPT entries followed by the guest entry read). The final data address also needs an EPT walk. This simple model gives `4 × (4 + 1) + (4 + 1) = 25` memory references, compared with `4 + 1 = 5` for an unvirtualized four-level page walk. This illustrates the cold case where no translation or entry is cached; TLBs, paging-structure caches, huge pages, and CPU details change the actual number of references. Do not turn this count into a fixed latency prediction.
+
+`Nested paging` is not the same as `nested virtualization`. Nested paging translates addresses through guest and host page tables. Nested virtualization means an L1 hypervisor runs inside an L0 hypervisor's VM and then runs an L2 guest itself. L0 must expose a suitable virtualization interface to L1 and control L1's virtualization operations; support and cost depend on the CPU, hypervisor, configuration, and interrupt/I/O paths.
 
 ## Overcommit and ballooning
 

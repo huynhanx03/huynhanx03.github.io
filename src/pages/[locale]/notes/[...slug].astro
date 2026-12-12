@@ -9,6 +9,7 @@ import { buildArticleSchema, buildBreadcrumbSchema, buildPersonSchema } from '..
 import { getReadingStats } from '../../../content/notes/reading-time';
 import { getNoteViews } from '../../../lib/analytics/note-views';
 import NoteComments from '../../../components/notes/NoteComments.astro';
+import NoteTableOfContents from '../../../components/notes/NoteTableOfContents.astro';
 import '../../../styles/visualizations.css';
 
 export async function getStaticPaths() {
@@ -51,10 +52,7 @@ const schemas = [
       <h1>{note.data.title}</h1>
     </header>
     <div class="note-layout">
-      <aside class="note-toc" aria-label={copy.notes.onThisPage}>
-        <p class="toc-label">{copy.notes.onThisPage}</p>
-        <ol>{headings.filter((heading) => heading.depth <= 3).map((heading) => <li class:list={{ [`depth-${heading.depth}`]: true }}><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
-      </aside>
+      <NoteTableOfContents headings={headings} label={copy.notes.onThisPage} />
       <div class="note-prose"><Content /></div>
     </div>
     {series.length > 0 && <section class="note-section" aria-labelledby="series-heading"><p class="eyebrow">{copy.notes.series}</p><h2 id="series-heading">{note.data.series}</h2><div class="related-grid">{series.map((candidate) => <a class="related-card" href={notePath(candidate)}><span>{candidate.data.seriesOrder ?? '↗'}</span><strong>{candidate.data.title}</strong></a>)}</div></section>}

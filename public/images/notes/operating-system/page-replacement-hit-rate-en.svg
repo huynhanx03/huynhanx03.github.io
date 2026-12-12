@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" role="img" aria-labelledby="title desc">
+<title id="title">Cache capacity and LRU hit rate</title>
+<desc id="desc">Measured curve from the first 100,000 page references in one GNU ls run. The vertical axis starts at zero percent. Frame capacity doubles at each tick: 1, 2, 4, 8, 16, 32, and 64. The dashed horizontal line marks an illustrative 95 percent target. This is a trace prefix, not the complete run.</desc>
+<rect width="960" height="560" rx="24" fill="#f8fafc" stroke="#e2e8f0"/>
+<text x="56" y="48" font-family="system-ui,sans-serif" font-size="24" font-weight="700" fill="#111827">Cache capacity and LRU hit rate</text>
+<text x="56" y="77" font-family="system-ui,sans-serif" font-size="15" fill="#475569">First 100,000 page references · GNU ls · LRU, initially empty cache</text>
+<line x1="125" y1="430" x2="915" y2="430" stroke="#dbe3ec"/>
+<line x1="125" y1="285" x2="915" y2="285" stroke="#dbe3ec"/>
+<line x1="125" y1="140" x2="915" y2="140" stroke="#dbe3ec"/>
+<text x="108" y="435" text-anchor="end" font-family="system-ui,sans-serif" font-size="13" fill="#475569">0%</text>
+<text x="108" y="290" text-anchor="end" font-family="system-ui,sans-serif" font-size="13" fill="#475569">50%</text>
+<text x="108" y="145" text-anchor="end" font-family="system-ui,sans-serif" font-size="13" fill="#475569">100%</text>
+<line x1="125" y1="154.5" x2="915" y2="154.5" stroke="#d97706" stroke-width="2" stroke-dasharray="7 6"/>
+<text x="908" y="147" text-anchor="end" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#b45309">Illustrative 95% target</text>
+<g stroke="#e8edf3" stroke-width="1" fill="#475569" font-family="system-ui,sans-serif" font-size="13" text-anchor="middle">
+<line x1="125" y1="140" x2="125" y2="430"/><text x="125" y="453" stroke="none">1</text>
+<line x1="256.7" y1="140" x2="256.7" y2="430"/><text x="256.7" y="453" stroke="none">2</text>
+<line x1="388.3" y1="140" x2="388.3" y2="430"/><text x="388.3" y="453" stroke="none">4</text>
+<line x1="520" y1="140" x2="520" y2="430"/><text x="520" y="453" stroke="none">8</text>
+<line x1="651.7" y1="140" x2="651.7" y2="430"/><text x="651.7" y="453" stroke="none">16</text>
+<line x1="783.3" y1="140" x2="783.3" y2="430"/><text x="783.3" y="453" stroke="none">32</text>
+<line x1="915" y1="140" x2="915" y2="430"/><text x="915" y="453" stroke="none">64</text>
+</g>
+<line x1="125" y1="140" x2="125" y2="430" stroke="#64748b" stroke-width="1.5"/>
+<line x1="125" y1="430" x2="915" y2="430" stroke="#64748b" stroke-width="1.5"/>
+<polyline points="125,291.87 256.7,162.55 388.3,147.54 520,143.27 651.7,141.28 783.3,140.46 915,140.17" fill="none" stroke="#0891b2" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="#0891b2" stroke="#ffffff" stroke-width="2">
+<circle cx="125" cy="291.87" r="6"/><circle cx="256.7" cy="162.55" r="6"/><circle cx="388.3" cy="147.54" r="6"/><circle cx="520" cy="143.27" r="6"/><circle cx="651.7" cy="141.28" r="6"/><circle cx="783.3" cy="140.46" r="6"/><circle cx="915" cy="140.17" r="6"/>
+</g>
+<text x="27" y="280" transform="rotate(-90 27 280)" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" fill="#334155">Hit rate</text>
+<text x="520" y="488" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" fill="#334155">Frames (each tick doubles)</text>
+<line x1="350" y1="526" x2="390" y2="526" stroke="#0891b2" stroke-width="4"/><circle cx="370" cy="526" r="4" fill="#0891b2"/><text x="400" y="531" font-family="system-ui,sans-serif" font-size="14" fill="#334155">LRU hit rate</text>
+<line x1="570" y1="526" x2="610" y2="526" stroke="#d97706" stroke-width="2" stroke-dasharray="7 6"/><text x="620" y="531" font-family="system-ui,sans-serif" font-size="14" fill="#334155">Illustrative 95% target</text>
+</svg>

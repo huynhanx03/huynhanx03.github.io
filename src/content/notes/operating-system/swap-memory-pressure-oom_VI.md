@@ -2,11 +2,13 @@
 title: "Swap, memory pressure và OOM killer"
 category: "Operating System"
 tags: ["operating-system", "memory", "linux"]
-description: "Phân biệt bộ nhớ ảo với swap, theo dõi memory pressure và hiểu kernel xử lý tình huống cạn RAM thế nào."
+description: "Phân biệt page trong RAM với page trong swap, nhận biết memory pressure và hiểu OOM handling."
 sources:
+  - title: "Operating Systems: Three Easy Pieces, Chapter 21: Beyond Physical Memory"
+    url: "https://pages.cs.wisc.edu/~remzi/OSTEP/vm-beyondphys.pdf"
   - title: "Linux kernel documentation: Control Group v2"
     url: "https://docs.kernel.org/admin-guide/cgroup-v2.html"
-updated: 2026-10-17
+updated: 2026-10-28
 translationKey: "operating-system/swap-memory-pressure-oom"
 ---
 
@@ -15,6 +17,19 @@ Virtual memory cho process không đồng nghĩa mọi trang phải luôn nằm 
 ## File-backed và anonymous pages
 
 Trang từ executable hoặc file mapping có thể được nạp lại từ file nếu chưa bị sửa. Anonymous memory như heap không có bản gốc trên file; kernel có thể ghi trang đó vào swap để giải phóng RAM. Shared pages, dirty pages và mapping loại khác có quy tắc riêng.
+
+### Một tiến trình có thể có page ở cả RAM lẫn swap
+
+Hình 21.1 của OSTEP là một ảnh chụp nhỏ với bốn frame RAM và tám swap block. Mỗi process có thể có một số page resident, một số page đang ở swap; process không được chuyển nguyên khối giữa hai nơi:
+
+| Process | Page đang ở RAM | Page đang ở swap |
+| --- | --- | --- |
+| P0 | VPN0 → PFN0 | VPN1 → block0; VPN2 → block1 |
+| P1 | VPN2 → PFN1; VPN3 → PFN2 | VPN0 → block3; VPN1 → block4 |
+| P2 | VPN0 → PFN3 | VPN1 → block6 |
+| P3 | Chưa có page nào trong bốn frame này | VPN0 → block5; VPN1 → block7 |
+
+Block2 đang rảnh. PFN là vị trí trong RAM; block là vị trí trong vùng swap—hai số thuộc hai không gian lưu trữ khác nhau. Đây là snapshot minh họa, không phải cách mọi kernel hiện đại quản lý mọi loại mapping.
 
 ## Pressure và thrashing
 

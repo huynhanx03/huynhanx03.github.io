@@ -2,7 +2,7 @@
 title: "B-Trees and Indexes: From a Key to a Data Page"
 category: "Database"
 description: "Follow how a B-tree finds, inserts, and deletes keys in page-based storage; learn which queries an index supports, what it costs, and what its variants change."
-updated: 2026-10-17
+updated: 2026-11-05
 translationKey: "database/btree-indexes-and-maintenance"
 ---
 
@@ -33,11 +33,15 @@ If a node can hold at most `N` separators, it needs at most `N + 1` children. Th
 
 An internal node does not need to contain complete records. It holds separator keys and pointers to children. For ranges `(-∞, 20)`, `[20, 50)`, and `[50, +∞)`, the search key determines the next child. A leaf holds the final index entries; an entry may contain a value, row identifier, or primary key depending on the storage engine.
 
-An internal node with N separators needs N+1 child pointers to represent the range before the first key, ranges between keys, and the range after the last key. For example, separators `[20, 50]` define three ranges; without the final pointer there is no path for keys at least 50. Some implementations store that pointer separately in the header or represent the upper boundary with a high key; see [B-trees on disk](./btree-implementation-variants_EN.md).
+An internal node with N separators needs N+1 child pointers to represent the range before the first key, ranges between keys, and the range after the last key. For example, separators `[20, 50]` define three ranges; without the final pointer there is no path for keys at least 50. Some implementations store that pointer separately in the header or represent the upper boundary with a high key; see [B-trees on disk](../btree-implementation-variants/).
 
 To find key 42, compare it at the root, choose the range containing 42, descend, and repeat until reaching a leaf. If the leaf contains the key, the index returns the data or location needed to read the row. If not, the lookup ends after checking the appropriate leaf; it does not search every other page.
 
+Figure 4-5 in *Designing Data-Intensive Applications* traces `user_id = 251`: the root chooses the `[200, 300)` range, the next page chooses `[250, 270)`, and the leaf containing keys around `250–254` confirms `251`. Each page routes only within its own range; the number of child references in a page is its **branching factor**. A high fan-out gives the tree fewer levels, so a lookup usually touches fewer pages even though each page still needs several in-memory comparisons.
+
 A common variant links leaves in order. This lets a range scan continue from its first matching leaf to following leaves instead of returning to the root for each key. B-trees therefore support more than equality lookups: they can help with `<`, `>`, `BETWEEN`, ordered prefixes, and `ORDER BY` when the indexed column order fits.
+
+For a multi-column index, “prefix” here means a prefix of the index's key order, not every search for text that begins with some characters. For example, `(tenant_id, created_at)` is ordered by `tenant_id` first and then by `created_at`; a range of `created_at` values is contiguous only within a particular `tenant_id` group. A string-prefix search is usable only when the comparison and collation map it to a contiguous range in the index order.
 
 ## Inserts can split pages
 
@@ -47,15 +51,45 @@ Suppose a page holds `[10, 20, 30, 40]` and has room for only four entries. Inse
 
 A split proceeds by finding the leaf and insertion point; allocating a page; distributing entries around a split point; placing a new separator and pointer in the parent; and completing the insert in the correct leaf according to that separator. If the parent is full, splitting continues upward; splitting the root creates a new root. In a B-tree internal split, a separator may be **promoted** as the boundary and removed from the child, while a B+ tree retains keys/values in leaves under its own convention. When reading an implementation, identify its convention before simulating the operation.
 
+Figure 4-6 follows a page responsible for the range `[333, 345)` when key `334` is inserted. The engine splits that range into pages `[333, 337)` and `[337, 345)`, then adds separator `337` and both child references to the parent. If the parent is also full, splitting continues upward; a root split adds a level. Because pages are divided by key range and leaves remain at the same depth, the tree keeps height `O(log n)`. The exact separator depends on the implementation's B-tree/B+ tree convention.
+
 Inserting many keys in ascending order often behaves differently from inserting random keys. Bulk loading can build nearly full leaves in key order and reduce initial splits. Pages that are too full, however, may split more during later updates. Fill factor is a workload choice, not a universally optimal number.
 
-### Trace one split and one borrowed key
+### Page utilization and write amplification
 
-Consider a small B+ tree whose leaves can hold at most three entries. After some inserts, its root has separator `30`, and its two leaves are linked: `[10, 20] → [30, 40, 50]`.
+**Page utilization** is the fraction of a page's usable capacity occupied by entries. Dense pages can keep the same key set in fewer pages, making the index smaller and potentially keeping more of it in cache. But an insert into a full page may force a split; lower utilization can make the index larger while leaving room for inserts and updates. Actual capacity is measured in bytes: key width, row locators, slots, and metadata all matter, so counting keys alone is not enough.
 
-With a capacity of three, start from a leaf `[10, 20, 30]`. Inserting `40` temporarily gives `[10, 20, 30, 40]`; the tree splits into `[10, 20] → [30, 40]`, and the parent receives separator `30` under this B+ tree convention. Inserting `50` then makes the right leaf `[30, 40, 50]`. To search for `35`, compare it with `30` at the root, follow the right pointer, and confirm it is absent between `30` and `40`. A range from `18` through `35` starts in the left leaf, reads `20`, follows the sibling link, reads `30`, then stops before `40`.
+A write can touch several structures. For example, adding an order to a table with one primary index and two secondary indexes creates entries in all three indexes. Each entry finds its target leaf; if a leaf is full, a split may allocate a page and update the parent, then propagate upward. One logical change can therefore cause many write operations; the next section gives this gap a name.
 
-Suppose ordinary nodes must hold at least two entries. Deleting `20` leaves `[10]` on the left, below the limit. If the right leaf has three entries, it can lend its smallest entry, `30`: the leaves become `[10, 30] → [40, 50]`, and the parent separator changes to `40`. If a sibling cannot lend but the leaves fit together, the tree merges them and removes the corresponding separator/pointer from the parent. If the parent then has too few entries, repair may continue upward; when the root has only one child, the tree can lose a level.
+The ratio of physical bytes written to the logical bytes requested by the workload is commonly called **write amplification**. Some measurements count I/O operations instead of bytes, so comparisons need the same denominator and measurement layer. In a WAL-based B-tree model, a change usually enters the WAL before the data page is written during a flush; a split may also allocate a page and update its parent, and some configurations log page images to support recovery. One logical change can therefore produce many physical bytes written. The exact path depends on the engine and configuration; not every insert immediately writes a whole page to the device.
+
+Fill factor controls how much room to leave when building an index, but engines define their policies differently. PostgreSQL 18 defaults to fillfactor 90 for B-tree leaf pages during a build and when extending the right edge; leaving room can ease split pressure for some workloads, at the cost of a larger initial index. InnoDB 8.4 tries to leave 1/16 of a clustered-index page free for inserts and updates. During a sorted index build, `innodb_fill_factor` controls how full pages are; pages below `MERGE_THRESHOLD` (50% by default) may be considered for merging. These are engine-specific policies, not settings to apply to every database.
+
+The diagram uses a small B+ tree to show both the structural change and two read paths. Assume each leaf can hold at most three entries and the root is initially a full leaf containing `[10, 20, 30]`. Inserting `40` overflows the leaf; the tree creates two leaves and a new root with separator `30`.
+
+```mermaid
+flowchart LR
+    subgraph Before["Before inserting 40"]
+        old["Root and leaf<br/>10 | 20 | 30<br/>full"]
+        incoming["Insert 40"] -.-> old
+    end
+    subgraph After["After the split"]
+        root["Root separator: 30"]
+        left["Leaf: 10 | 20"]
+        right["Leaf: 30 | 40"]
+        root -->|"range: 18 < 30"| left
+        root -->|"point: 35 ≥ 30"| right
+        left -. "next leaf" .-> right
+    end
+```
+
+After the split, a point lookup for `35` follows the root to the right leaf `[30, 40]`, then confirms that the key is absent. A range from `18` through `35` descends to the left leaf, returns `20`, follows the sibling link to return `30`, and stops before `40`. For a range with more matches, leaf links let the scan continue in key order without returning to the root for every entry.
+
+### Continue the same tree: insert, then delete
+
+Continue from the diagram: the root has separator `30`, the two leaves are `[10, 20] → [30, 40]`, and each leaf can hold at most three entries. Inserting `50` into the right leaf gives `[10, 20] → [30, 40, 50]`. Now delete `20`:
+
+Suppose ordinary nodes must hold at least two entries. Deleting `20` leaves `[10]` on the left, below the limit. The right leaf has three entries, so it can lend its smallest entry, `30`: the leaves become `[10, 30] → [40, 50]`, and the parent separator changes to `40`. If a sibling cannot lend but the leaves fit together, the tree merges them and removes the corresponding separator/pointer from the parent. If the parent then has too few entries, repair may continue upward; when the root has only one child, the tree can lose a level.
 
 This trace teaches the invariants; it is not a specification for every B-tree. A classical B-tree may **promote** a separator and remove it from the child, while a B+ tree usually keeps the separator's key at the leaf and copies its boundary to the parent. Check leaf capacity, minimum occupancy, and separator rules before using a trace to reason about a specific engine.
 
@@ -67,13 +101,17 @@ When internal pages merge, the corresponding separator in the parent is commonly
 
 Even when the tree remains logically correct, updates and deletes can leave underused pages, dead entries, or free space. Depending on the index type, the engine may need vacuuming, page compaction, merging, rebuilding, or other maintenance. Do not run a “rebuild” merely because a page is not full: first understand how the engine reclaims free space and what locks, I/O, or downtime the operation requires.
 
+Engines do not have to use the textbook borrow/merge steps exactly as shown in the trace. PostgreSQL 18 can delete index tuples known to be safe when a split is approaching; for some updates that create many obsolete versions, a B-tree can also try bottom-up deletion. VACUUM is still needed for broader cleanup and to ensure old tuples can be reclaimed safely. InnoDB 8.4 tries to merge a page when its fullness drops below `MERGE_THRESHOLD`; merging too early can cause a page to split again soon afterward. Thus, deleting a row does not mean its page is returned to the operating system, and `REINDEX` or a rebuild is not a universal maintenance schedule for B-trees.
+
 ## Which queries can an index support?
 
 B-trees suit operators that need key order: equality, ranges, prefixes with compatible collation, or sorting. A composite index `(tenant_id, created_at)` often supports conditions that begin with `tenant_id` and then filter or sort by `created_at`; it is not automatically equivalent to an index on `created_at` alone.
 
-A **covering** index contains enough columns to return a result without reading the heap or table in some engines and situations. An index can reduce page reads for a query, but it increases storage, adds work to inserts and updates, consumes cache, and creates maintenance work. Every index should have a real workload to serve.
+A **covering** index contains enough columns for a query, so in some cases an engine can return results from the index without reading the page that stores the row. In InnoDB, a secondary-index entry also carries the primary key used to find the row in the clustered index; if the index already contains every needed column, that lookup may be unnecessary. PostgreSQL can use an index-only scan, but it may still need to check the heap for MVCC visibility when the visibility map does not mark the page all-visible. Adding columns to an index can avoid row reads for some queries, but makes entries larger, reduces entries per page, and increases write and maintenance work.
 
-The optimizer is not guaranteed to use an index. If a query returns most of a table, a sequential read may be cheaper than many random lookups. Inaccurate statistics or skewed data can also lead to a poor row-count estimate. Inspect the execution plan and measure the workload before and after instead of treating the presence of an index as proof that a query is fast.
+A non-covering secondary index usually adds another step: descend from the root to a leaf to obtain a row locator, then read the page that contains the row. PostgreSQL uses a TID to find a tuple in the heap; InnoDB uses the primary key in a secondary-index entry to continue through the clustered index. If many locators are scattered, a range query returning many rows can cause many data-page reads; an index scan is not automatically cheaper than a sequential scan.
+
+The optimizer is not guaranteed to use an index. If a query returns most of a table, a sequential read may be cheaper than many random lookups. Inaccurate statistics or skewed data can also lead to a poor row-count estimate. In PostgreSQL, `ANALYZE` updates statistics and `EXPLAIN` shows which access path the planner intends to choose; `EXPLAIN ANALYZE` actually runs the statement, so consider side effects before using it with a write. Inspect plans and measure real workloads before and after instead of treating the presence of an index as proof that a query is fast.
 
 ## Why engines organize trees differently
 
@@ -91,6 +129,12 @@ These are design directions, not guarantees of every database called a B-tree. *
 
 Hash indexes optimize equality in a different way but do not provide range order. GiST, GIN, SP-GiST, and BRIN target different data domains or search methods. PostgreSQL documents them as access methods with their own operator classes; MySQL also has index types and rules that depend on the storage engine. We will study product-specific structures in each product topic instead of calling every index a B-tree.
 
+## Building an index while writes continue requires catch-up
+
+A new index must describe the same data that current transactions can see. A useful conceptual sequence is: choose a consistent snapshot, scan the keys to index, process the backlog of writes made during the scan, and then maintain the index alongside later transactions. If the catch-up step is skipped, the index can be missing a row or keeping an old value even though the source table is correct.
+
+This is a principle, not a claim that every engine uses the same algorithm or locks. Online/concurrent index creation, writer blocking, change capture, and failure conditions vary by database and version. Rebuilding a **materialized view** or another derived index has the same snapshot–catch-up–publish problem; see the [derived-data note](/en/notes/database/materialized-views-and-incremental-maintenance/) for comparison.
+
 ## Check your understanding
 
 **Why does a high-fan-out B-tree reduce storage reads?** Each internal page routes to many children, so one level covers far more keys than a binary tree level.
@@ -99,4 +143,10 @@ Hash indexes optimize equality in a different way but do not provide range order
 
 **Can adding an index make a system slower?** Yes. Writes may update another structure, and the index consumes cache and storage. Create indexes when a workload justifies them.
 
-Reading: *Database Internals*, chapters 2, 4, and 6; *High Performance MySQL*, chapter 5; [PostgreSQL B-trees](https://www.postgresql.org/docs/current/btree.html) and [examining index usage](https://www.postgresql.org/docs/current/indexes-examine.html).
+**Will an index on `(tenant_id, created_at)` necessarily help a query that filters only on `created_at`?** We cannot conclude that from the column names alone. The tree orders by `tenant_id` first, so the same timestamps are spread across tenant groups. Check the query predicates, the engine's capabilities, and its execution plan.
+
+**Will a lower fill factor always make inserts faster?** No. Extra free space can postpone some splits, but the index is larger and consumes more cache; the result depends on key distribution, insert order, update rate, and workload.
+
+Additional source: *Designing Data-Intensive Applications*, 2nd edition, Chapter 13, “Composing Data Storage Technologies” and “Creating an Index,” PDF pp.571–572.
+
+Reading: *Database Internals*, chapters 2, 4, and 6; *Designing Data-Intensive Applications*, 2nd edition, chapter 4, PDF pp.149–152 (including Figures 4-5 and 4-6); *High Performance MySQL*, 3rd edition, chapter 5 (used for its principles and InnoDB examples from its publication period, not as a substitute for current version rules); the official docs for [PostgreSQL 18 B-trees](https://www.postgresql.org/docs/18/btree.html), [PostgreSQL 18 index creation and fillfactor](https://www.postgresql.org/docs/18/sql-createindex.html), [PostgreSQL 18 index-only scans](https://www.postgresql.org/docs/18/indexes-index-only-scans.html), [PostgreSQL 18 index usage](https://www.postgresql.org/docs/18/indexes-examine.html), [InnoDB 8.4 clustered and secondary indexes](https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html), [InnoDB 8.4 physical index structure](https://dev.mysql.com/doc/refman/8.4/en/innodb-physical-structure.html), and [InnoDB 8.4 page merge threshold](https://dev.mysql.com/doc/refman/8.4/en/index-page-merge-threshold.html).

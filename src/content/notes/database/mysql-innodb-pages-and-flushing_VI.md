@@ -50,10 +50,6 @@ Doublewrite ghi một batch page vào vùng bảo vệ rồi mới ghi page về
 
 MySQL 8.4 vẫn bật doublewrite mặc định và có các chế độ liên quan như `DETECT_AND_RECOVER`/`DETECT_ONLY` theo tài liệu hiện hành. Chỉ tắt hoặc đổi chế độ khi storage đảm bảo atomic page write và đã có bằng chứng crash-recovery trên đúng nền tảng; sai giả định có thể biến crash thành corruption. Đối chiếu [doublewrite buffer docs](https://dev.mysql.com/doc/refman/8.4/en/innodb-doublewrite-buffer.html) trước khi dùng bất kỳ tối ưu phần cứng chuyên biệt nào.
 
-### MyISAM là phần lịch sử cần tách khỏi InnoDB
-
-Chương 8 còn mô tả `key_buffer_size`, key-cache block size, `delay_key_write`, recovery và concurrent inserts của MyISAM. Key cache chỉ giữ index; data page dựa nhiều vào OS cache. Delaying key writes có thể gộp ghi nhưng crash trước khi flush có thể làm hỏng index. MyISAM không có transaction/MVCC như InnoDB và có table-level locking, nên không bê các tuning này sang InnoDB. Nếu hệ thống còn MyISAM, kiểm tra backup/recovery, integrity và quyền sửa index trước khi dùng tính năng legacy.
-
 ## Ví dụ một lần cập nhật
 
 Giả sử cập nhật `orders.status` cho `order_id=42`:

@@ -9,7 +9,7 @@ seriesOrder: 4
 tags: ["number-theory", "euler-phi", "mobius", "multiplicative-function"]
 description: "Ba cách nhìn vào cấu trúc thừa số nguyên tố và ứng dụng đếm số nguyên tố cùng nhau."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Trong 12 số từ 1 tới 12, những số nào không có ước chung với 12 ngoài 1? Liệt kê được `1,5,7,11`, tức bốn số. Khi n lớn hoặc có nhiều truy vấn, ta muốn đếm bằng cấu trúc prime của n thay vì chạy gcd với từng ứng viên. Phi Euler làm việc đó; Möbius đi thêm một bước, giúp gỡ những tổng đang đếm qua các ước chung.
@@ -20,7 +20,27 @@ Bài này giả định bạn đã biết phân tích thừa số và bao hàm�
 
 Hàm số học gán một giá trị cho mỗi số nguyên dương. Hàm f là nhân tính nếu `f(ab)=f(a)f(b)` khi gcd(a,b)=1, với quy ước thông thường f(1)=1. Hai số nguyên tố cùng nhau không chia sẻ prime, nên biết f trên từng lũy thừa prime đủ để ghép f(n).
 
-Điều kiện gcd không phải trang trí. Hàm số ước d có `d(2)=2`, nhưng `d(4)=3`, không bằng `d(2)d(2)=4`; khi hai phần cùng chứa prime 2, số mũ phải gộp trước. d và tổng ước σ đã học đều nhân tính, nhưng không nhân tính hoàn toàn trên mọi cặp số.
+Điều kiện gcd không phải trang trí. Hàm số ước d có `d(2)=2`, nhưng `d(4)=3`, không bằng `d(2)d(2)=4`; khi hai phần cùng chứa prime 2, số mũ phải gộp trước. d và tổng ước σ đã học đều nhân tính, nhưng không nhân tính hoàn toàn trên mọi cặp số. Hàm **nhân tính hoàn toàn** đòi hỏi `f(ab)=f(a)f(b)` với mọi a,b, kể cả khi chúng có ước chung; chẳng hạn `f(n)=n^k` có tính chất này.
+
+## Tích chập Dirichlet gom các tổng trên ước
+
+Với hai hàm số học f,g, định nghĩa tích chập Dirichlet:
+
+`(f*g)(n)=Σ_{d|n} f(d)g(n/d)`.
+
+Mỗi ước d được ghép với phần còn lại `n/d`. Chẳng hạn:
+
+`(f*g)(6)=f(1)g(6)+f(2)g(3)+f(3)g(2)+f(6)g(1)`.
+
+Gọi `u(n)=1` là hàm luôn bằng 1, `id(n)=n`, và `ε(n)=1` khi n=1, bằng 0 khi n>1. Khi đó:
+
+| Quan hệ | Vì sao đúng |
+| --- | --- |
+| `d=u*u` | Mỗi ước đóng góp một số hạng bằng 1, nên tổng đếm số ước. |
+| `σ=id*u` | Mỗi ước d đóng góp chính giá trị d, nên tổng là tổng các ước. |
+| `ε*f=f` | Chỉ ước 1 tạo số hạng khác 0. |
+
+Ví dụ `(u*u)(6)=1+1+1+1=4`, vì các ước của 6 là 1,2,3,6. Tích chập giao hoán vì có thể đổi d thành n/d; nó kết hợp vì cả hai cách đặt ngoặc đều gom các phân tích `n=a·b·c`. Nếu f và g nhân tính thì `f*g` cũng nhân tính: khi hai đầu vào nguyên tố cùng nhau, mỗi ước của tích tách duy nhất thành một ước của mỗi đầu vào. Ta sẽ dùng các tính chất này để nhìn Möbius như phần tử đảo của u.
 
 ## Phi Euler: loại số có chung prime với n
 
@@ -54,15 +74,17 @@ Xét tổng μ trên mọi ước của n. Những ước chứa bình phương 
 {"id":"mobius","preset":"normal"}
 ```
 
-Với n=12, các ước 1,2,3,4,6,12 có μ lần lượt 1,−1,−1,0,1,0; tổng bằng 0. Ta thấy các số chứa bình phương bị bỏ, còn bốn tập con của {2,3} triệt tiêu nhau.
+Với n=12, các ước 1,2,3,4,6,12 có μ lần lượt 1,−1,−1,0,1,0; tổng bằng 0. Ta thấy các số chứa bình phương bị bỏ, còn bốn tập con của {2,3} triệt tiêu nhau. Viết bằng tích chập, điều đó là `μ*u=ε`: tổng bằng 1 tại n=1 và bằng 0 với mọi n>1. Nói cách khác, μ là hàm đảo của u dưới phép tích chập.
 
 ## Đảo một tổng trên ước
 
-Giả sử `F(n)=Σ_{d|n}f(d)`. Khi thay F vào `Σ_{d|n}μ(d)F(n/d)` rồi gom hệ số của từng f(t), hệ số là `Σ_{d|(n/t)}μ(d)`. Tính chất vừa chứng minh làm mọi t<n triệt tiêu, chỉ còn t=n. Vì vậy
+Giả sử `F(n)=Σ_{d|n}f(d)`, tức `F=f*u`. Nhờ tính kết hợp và giao hoán của tích chập, cùng `μ*u=ε`, ta có
 
 `f(n)=Σ_{d|n}μ(d)F(n/d)`.
 
-Đó là Möbius inversion: gỡ phép cộng qua các ước. Ví dụ `Σ_{d|n}φ(d)=n`. Có thể hiểu đẳng thức này bằng cách nhóm 1..n theo gcd với n; mỗi nhóm có kích thước là một giá trị φ của ước tương ứng. Với n=6, phi ở 1,2,3,6 là 1,1,2,2, tổng 6. Đảo lại cho `φ(6)=6−3−2+1=2`.
+Thật vậy, ở dạng hàm, `μ*F=μ*(f*u)=(μ*u)*f=ε*f=f`. Tính chất ε chỉ giữ lại đúng giá trị tại n; viết thành tổng sẽ cho công thức phía trên. Đổi biến d thành n/d cũng thu được dạng tương đương `f(n)=Σ_{d|n}μ(n/d)F(d)`.
+
+Đó là Möbius inversion: gỡ phép cộng qua các ước. Một ví dụ quan trọng là `φ*u=id`, tức `Σ_{d|n}φ(d)=n`. Để thấy vì sao, nhóm các số 1..n theo gcd của chúng với n. Nếu một nhóm có gcd g, viết mỗi số trong nhóm là `g·y`; các y hợp lệ được đếm bởi `φ(n/g)`. Vì g chạy qua mọi ước của n, tổng kích thước các nhóm là `Σ_{d|n}φ(d)=n`. Với n=6, các nhóm có kích thước 1,1,2,2 cho tổng 6. Đảo tổng cho `φ(6)=Σ_{d|6}μ(d)(6/d)=6−3−2+1=2`.
 
 Mục tiêu không phải tính riêng φ(6) nhanh hơn công thức prime. Đảo tổng giúp biến một bài đếm qua nhiều ước thành biểu thức dễ tiền xử lý hoặc gom nhóm.
 
@@ -76,7 +98,24 @@ Vì có ⌊A/d⌋ lựa chọn a chia hết cho d và tương tự cho b, công 
 
 ## Một số hay cả miền số?
 
-Nếu chỉ cần φ(n), phân tích n rồi áp công thức là đủ. Nếu có nhiều truy vấn tới N, sàng tuyến tính tính φ,μ trong O(N) thời gian/bộ nhớ. Với prime p mới: φ(p)=p−1 và μ(p)=−1. Khi p chia x, `φ(xp)=pφ(x)` và μ(xp)=0; khi p không chia x, `φ(xp)=(p−1)φ(x)` và μ(xp)=−μ(x). Sàng phải tổ chức sao cho mỗi hợp số được tạo đúng lần phù hợp, không chỉ lồng hai vòng rồi gọi tuyến tính.
+Nếu chỉ cần φ(n), phân tích n rồi áp công thức là đủ. Với nhiều truy vấn tới N, sàng tuyến tính có thể tính đồng thời ước nguyên tố nhỏ nhất `lp`, φ và μ. Khởi tạo `φ(1)=μ(1)=1`, rồi duyệt i từ 2 tới N. Nếu `lp[i]=0`, i là prime mới: đặt `lp[i]=i`, `φ(i)=i−1`, `μ(i)=−1`, rồi thêm i vào danh sách prime.
+
+Với mỗi prime p theo thứ tự tăng dần, chỉ sinh `x=i·p` khi `p≤lp[i]` và `i≤N/p`. Điều kiện thứ hai vừa giữ x trong miền vừa tránh tràn khi kiểm tra tích. Sau đó cập nhật:
+
+```text
+lp[x] = p
+if p == lp[i]:       # p đã chia i; số mũ của p tăng thêm một
+    φ[x] = p * φ[i]
+    μ[x] = 0
+    break
+else:                # p nhỏ hơn prime nhỏ nhất của i, nên gcd(i,p)=1
+    φ[x] = (p - 1) * φ[i]
+    μ[x] = -μ[i]
+```
+
+Ví dụ, `15=3·5` có `lp[15]=3`, `φ(15)=8`, `μ(15)=1`. Chọn p=2, nhỏ hơn `lp[15]`, tạo `30`: các thừa số nguyên tố mới độc lập nên `φ(30)=(2−1)·8=8`, `μ(30)=−1`. Nếu chọn p=3, ta lặp lại prime 3 để tạo `45`: `φ(45)=3·8=24`, còn `μ(45)=0` vì 45 chứa bình phương 3.
+
+Mỗi hợp số x được tạo đúng một lần: viết `x=p·i` với p là prime nhỏ nhất của x. Khi đó p không lớn hơn `lp[i]`, nên vòng lặp tại i sẽ tạo x; không prime khác có thể tạo cùng x theo quy tắc này. Vì vậy tổng số lượt sinh hợp số là O(N), và toàn bộ thuật toán chạy O(N) thời gian. Các mảng `lp`, φ, μ cùng danh sách prime cần O(N) bộ nhớ. Đổi lại, cách này thường tốn bộ nhớ hơn sàng Eratosthenes; nếu chỉ cần danh sách prime, sàng cổ điển thường là lựa chọn gọn hơn.
 
 ## Tự thử
 
@@ -88,4 +127,4 @@ Nếu chỉ cần φ(n), phân tích n rồi áp công thức là đủ. Nếu c
 
 ## Tài liệu
 
-[MIT 18.781 — Arithmetic Functions](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec13/) và [Möbius Inversion Formula](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/resources/mit18_781s12_lec14/) là tài liệu học tiếp về các tổng trên ước và phép đảo.
+[MIT 18.781 — Arithmetic Functions, Lecture 13](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/78999710b03885ac22452548aaa2bceb_MIT18_781S12_lec13.pdf) trình bày hàm nhân tính, tích chập, các tổng trên ước và Möbius. [Lecture 14 — Möbius Inversion Formula](https://ocw.mit.edu/courses/18-781-theory-of-numbers-spring-2012/a97051320da973caebacda06c3a74eac_MIT18_781S12_lec14.pdf) dẫn xuất công thức đảo. Phần hiện thực sàng dựa thêm trên [Linear Sieve — CP-Algorithms](https://cp-algorithms.com/algebra/prime-sieve-linear.html).

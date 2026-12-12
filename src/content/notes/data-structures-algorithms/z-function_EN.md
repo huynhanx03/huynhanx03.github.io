@@ -9,7 +9,7 @@ seriesOrder: 29
 tags: ["string", "z-function", "pattern-matching"]
 description: "Reuse a known prefix-match box to compute Z in linear time and find every pattern occurrence."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 At position 2 of ababa, the suffix starts aba, matching three symbols from the beginning. Position 4 has only one a left, matching one. The Z-function records this answer at every position without restarting comparisons each time.
@@ -78,7 +78,7 @@ Arbitrary bytes may contain every possible delimiter byte. Use integer symbols w
 
 KMP stores the border of the prefix **ending at i**; Z stores agreement with the prefix **starting at i**. Both support O(n+m) matching, but questions about many positions matching the start often fit Z naturally.
 
-For example, p is a period under s[i]=s[i−p] for i≥p when Z[p]≥n−p. If the string must be an integer number of length-p blocks, also require p divides n. Having a period differs from repeating whole blocks exactly.
+For a nonempty string and `1≤p<n`, p is a period under s[i]=s[i−p] for every i≥p when Z[p]≥n−p. The case p=n is a trivial period because there are no positions to compare; do not access Z[n]. If the string must be an integer number of length-p blocks, also require p divides n. Having a period differs from repeating whole blocks exactly.
 
 ## Try these
 

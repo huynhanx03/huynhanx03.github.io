@@ -1,67 +1,147 @@
 ---
-title: "LSM lookup, SSTable và hợp nhất phiên bản"
+title: "Đọc sâu: SSTable lookup và hợp nhất phiên bản"
 category: "Database"
-description: "Lần theo get/range scan qua memtable và SSTable, dùng filter/index block, rồi giải quyết update và tombstone."
-updated: 2026-10-17
+description: "Theo một lần đọc qua memtable, Bloom filter, index và SSTable; sau đó hợp nhất các phiên bản theo snapshot và tombstone."
+updated: 2026-10-27
 translationKey: "database/lsm-lookup-and-reconciliation"
 ---
 
-Một key trong LSM có thể tồn tại ở nhiều nơi: memtable hiện tại, memtable đang flush và vài SSTable. Read không dừng ở file đầu tiên chứa key theo thứ tự tùy tiện; nó phải xét **độ mới**, sequence number/timestamp, snapshot mà transaction nhìn thấy và tombstone. Nếu bỏ một phiên bản cũ quá sớm hoặc chọn sai bản, dữ liệu cũ có thể sống lại.
+Một khóa không nhất thiết chỉ có một bản ghi trong LSM. Chẳng hạn, **cart:42** có thể còn bản cũ trong SSTable, bản mới trong SSTable khác và một tombstone trong memtable. Câu hỏi của một lần đọc vì thế không chỉ là “bản ghi này nằm ở file nào?” mà còn là “read view này được phép nhìn thấy phiên bản nào?”.
 
-## Tìm point key mà không mở mọi file
+Bài này lần theo hai việc thường bị gộp làm một: **merge-iteration** sắp các bản ghi từ nhiều nguồn theo thứ tự; **reconciliation** quyết định phiên bản nào có ý nghĩa với lần đọc. Tên gọi và chi tiết nội bộ thay đổi giữa các engine, nhưng vấn đề về phiên bản cũ, bản xóa và trạng thái phục hồi vẫn phải được giải quyết. Bài nền [LSM và lưu trữ tối ưu cho ghi](/vi/notes/database/lsm-and-write-optimized-storage/) đã giới thiệu đường ghi; bài này đi sâu vào đường đọc.
 
-Engine thường đi qua các bước từ rẻ tới đắt:
+## Một lần đọc phải tìm đúng phiên bản trong đúng read view
 
-1. Kiểm tra mutable memtable và immutable memtable đang chờ flush.
-2. Dùng metadata SSTable như min/max key để bỏ qua file nằm ngoài key range.
-3. Dùng Bloom filter để loại file/block chắc chắn không chứa key.
-4. Tìm block gần đúng trong sparse index hoặc index block.
-5. Đọc data block, tìm key và kiểm tra sequence/tombstone.
+Hãy theo dõi một giỏ hàng qua ba lần ghi:
 
-Bloom filter trả `definitely absent` hoặc `maybe present`: false positive chỉ gây thêm đọc, false negative không được phép. Sparse index giữ fence key cho mỗi block thay vì một pointer cho từng record; nó giảm RAM nhưng cần đọc block sau khi chọn range. Block cache có thể giữ data/index/filter block nóng. Một filter tốt không làm query có key mới nhất ở nhiều run miễn phí: vẫn phải so sánh candidate versions ở các nguồn cần thiết.
+| Nguồn | Khóa | Phiên bản |
+| --- | --- | --- |
+| SSTable cũ | **cart:42** | **basic**, sequence 4 |
+| SSTable mới | **cart:42** | **pro**, sequence 9 |
+| Memtable hiện tại | **cart:42** | tombstone, sequence 12 |
 
-Ví dụ key `customer:42` có thể không nằm trong range của SSTable A, Bloom filter của B nói chắc chắn không có, còn C nói có thể có. Chỉ cần mở block của C để kiểm tra; khi tìm được record, engine vẫn so với memtable và các nguồn mới hơn trước khi trả kết quả.
+Nếu ứng dụng đọc theo snapshot có sequence 6, nó chưa được thấy hai thay đổi ở sequence 9 và 12; giá trị nhìn thấy là **basic**. Snapshot 10 thấy **pro**, vì tombstone sequence 12 còn ở tương lai của snapshot ấy. Read view mới nhất, ở sequence 12 trở đi, thấy tombstone và trả về “không tồn tại”.
 
-### Bloom filter: bit array, hash và false positive
+Đây là mô hình dễ học cho một engine có sequence tăng dần. Nó không phải hợp đồng chung của mọi database: một engine có thể dùng timestamp, transaction state hoặc quy tắc hiển thị phức tạp hơn. Chẳng hạn, tài liệu RocksDB mô tả snapshot theo sequence number, đồng thời lưu ý một số chế độ transaction cần kiểm tra visibility bổ sung. Điều quan trọng là không được dùng bản ghi mới nhất tuyệt đối nếu read view đang yêu cầu trạng thái cũ hơn.
 
-Bloom filter khởi đầu bằng mảng bit toàn 0. Khi thêm key, tính nhiều hàm băm và bật bit tại từng vị trí; khi kiểm tra, nếu có ít nhất một bit 0 thì key chắc chắn chưa được thêm. Nếu tất cả bit đều 1, key chỉ **có thể** có mặt: nhiều key khác nhau có thể đã bật trùng những vị trí ấy. Ví dụ mảng 16 bit: `key1` bật `{3,5,10}`, `key2` bật `{5,8,14}`; `key3` tạo `{3,10,14}` nên filter trả có thể có dù key3 chưa từng được thêm — false positive. `key4` tạo `{5,9,15}`; hai bit 9 và 15 còn 0 nên filter kết luận chắc chắn vắng mặt.
+## Tìm point key từ những kiểm tra rẻ tới lần đọc block
 
-False positive chỉ làm engine đọc/kiểm tra thêm; false negative sẽ làm mất dữ liệu nên filter phải được xây/đọc nhất quán với table. Mảng lớn hơn so với số key thường giảm va chạm nhưng tốn RAM; thêm hash function giúp phân biệt đến một mức nào đó nhưng tăng CPU và không thể tối ưu vô hạn. SSTable bất biến biết trước tập key khi build, nên có thể chọn kích thước filter theo table. Range metadata trước Bloom filter có thể loại file rẻ hơn; filter chủ yếu tránh mở file có range chồng với key nhưng thật ra không chứa key.
+Một lần tìm point key có thể tránh đọc nhiều file bằng cách lần lượt loại bỏ những nơi chắc chắn không chứa khóa:
 
-## Multiway merge cho range scan
+1. **Chọn read view.** Xác định các memtable và SSTable mà lần đọc được phép quan sát, dựa trên snapshot hoặc transaction context.
+2. **Kiểm tra memtable.** Tìm trong memtable hiện tại và các memtable đang flush. Nguồn mới hơn có thể chứa giá trị thay đổi hoặc tombstone.
+3. **Loại SSTable ngoài phạm vi.** Metadata về khoảng khóa có thể loại file nếu khóa nằm ngoài phạm vi file. Metadata này chỉ là một phép sàng; khoảng chồng lấn không chứng minh khóa có mặt.
+4. **Hỏi filter nếu loại filter phù hợp đã được tạo.** Bloom filter có thể trả lời chắc chắn “không có trong tập khóa đã lọc” hoặc “có thể có”.
+5. **Dùng index tìm block ứng viên.** Fence key hoặc index block thu hẹp vị trí cần đọc.
+6. **Đọc và tìm trong data block.** Block có thể đã ở cache; nếu chưa, engine cần đọc, kiểm tra integrity theo cơ chế của nó, giải nén nếu cần, rồi tìm khóa theo comparator.
+7. **So phiên bản đủ để trả lời.** Kết hợp ứng viên với các nguồn mới hơn hoặc cũ hơn khi snapshot yêu cầu; chỉ trả giá trị sau khi xử lý version và tombstone đúng cách.
 
-Mỗi nguồn đã sort có iterator/cursor riêng. Đặt phần tử đầu mỗi iterator vào min-heap. Mỗi bước lấy key nhỏ nhất, tiến iterator nguồn đó rồi đưa phần tử kế tiếp vào heap. Với `k` nguồn và `n` record đã tiêu thụ, chọn phần tử tốn xấp xỉ `O(log k)` mỗi bước; lợi ích là không cần nạp toàn bộ dữ liệu vào RAM để sort lại.
+```mermaid
+flowchart LR
+  R["Read view / snapshot"] --> M["Memtables"]
+  R --> T["SSTable candidates"]
+  T --> G["Key-range metadata"]
+  G --> F["Bloom filter: definitely absent / maybe"]
+  F --> I["Index block"]
+  I --> D["Data block"]
+  M --> V["Reconcile visible versions"]
+  D --> V
+  V --> O["Value or not found"]
+```
 
-Giả sử ba nguồn theo thứ tự từ mới tới cũ:
+Thứ tự thực tế còn tùy layout level và cache. Ví dụ, engine có thể kiểm tra các file L0 chồng lấn trước rồi áp dụng quy tắc level cho các file còn lại. Filter âm chỉ bỏ qua được đúng tập khóa mà filter đại diện; nó không giải quyết phiên bản nào thắng, không thay index, và cũng không phải cách quét một dải khóa. Range scan cần iterator có thứ tự.
 
-| Nguồn | Các record |
-| --- | --- |
-| memtable | `b → B2 (seq 10)` |
-| SSTable mới | `a → A2 (seq 8)`, `c → DELETE (seq 9)` |
-| SSTable cũ | `a → A1 (seq 2)`, `b → B1 (seq 5)`, `c → C1 (seq 3)` |
+## Bloom filter: nhanh nhờ chấp nhận false positive
 
-Merge iterator gặp `a` ở hai nguồn; giữ `A2` vì sequence 8 mới hơn `A1`. Gặp `b`, chọn `B2` từ memtable thay `B1`. Với `c`, tombstone seq 9 che `C1`, nên output range scan không có `c`. Kết quả logic là `a→A2, b→B2`. Thứ tự nguồn có thể là hint, nhưng conflict resolution phải dựa trên version semantics của engine, không đoán theo tên file.
+Bloom filter là mảng bit gắn với một tập khóa. Khi thêm khóa, nhiều hàm băm xác định các vị trí bit cần bật. Khi hỏi khóa:
 
-Một range tombstone che cả khoảng key, ví dụ `[b,d)`. Nó phải được áp dụng cùng point record và ranh giới file; nếu bỏ tombstone khi vẫn còn SSTable cũ chứa `c`, key `c` có thể xuất hiện lại. TTL cũng cần semantics rõ: expiration tạo tombstone hay lọc theo thời gian đọc, và khi nào có thể loại bản cũ phụ thuộc snapshot/replica/compaction policy.
+- Nếu **ít nhất một bit đang tắt**, khóa chắc chắn không nằm trong tập đã đưa vào filter.
+- Nếu **mọi bit đều bật**, khóa chỉ *có thể* nằm trong tập. Nhiều khóa khác nhau có thể đã bật trùng các vị trí đó.
 
-## SSTable được tổ chức ra sao?
+Ví dụ với mảng 16 bit và ba vị trí băm mỗi khóa: **key1** bật {3, 5, 10}, **key2** bật {5, 8, 14}. Khóa chưa từng thêm **key3** lại băm ra {3, 10, 14}; filter trả “có thể có”. Đây là **false positive**: engine đọc thừa một block hoặc file rồi phát hiện khóa không có. Nếu **key4** băm ra {5, 9, 15}, trong đó bit 9 và 15 vẫn bằng 0, engine có thể bỏ qua nguồn ấy.
 
-SSTable thường bất biến và chứa data block sort theo key cùng index/filter/metadata. Footer hoặc meta index dẫn tới các block metadata; sparse index ánh xạ fence key sang block offset. Đọc một point key: mở metadata, xác định block range, đọc compressed block, giải nén vào memory và tìm key bên trong. Một key lớn có thể vượt block boundary hoặc dùng prefix compression/shared prefix để giảm size; format cần đủ metadata để decode độc lập.
+Với một Bloom filter được tạo đúng từ cùng tập khóa và được hỏi theo cùng chính sách khóa, false positive được chấp nhận còn false negative thì không: kết quả âm phải cho phép bỏ qua nguồn mà không làm mất kết quả. Filter không bảo vệ khỏi file hỏng, format mismatch hay lỗi implementation; các vấn đề đó cần integrity check và recovery riêng.
 
-Compression giảm bytes disk/cache nhưng block phải giải nén khi đọc; dictionary/prefix state có thể làm access phụ thuộc phần trước nên block boundary được chọn để giới hạn decode. Offset index cho biết compressed offset/size và uncompressed size. Kích thước block nhỏ tăng metadata/I/O call nhưng giảm read amplification khi lấy ít record; block lớn tăng throughput tuần tự nhưng đọc dư nhiều bytes cho point lookup.
+### Tỷ lệ false positive đổi lấy bộ nhớ
 
-## Flush và table view phải đổi an toàn
+Tăng số bit trên mỗi khóa thường làm giảm false positive nhưng tiêu tốn thêm bộ nhớ. Quy tắc gần đúng trong *Designing Data-Intensive Applications* (DDIA) là khoảng 10 bit mỗi khóa cho tỷ lệ false positive khoảng 1%; thêm 5 bit mỗi khóa có thể giảm tỷ lệ này khoảng mười lần. Đây là điểm bắt đầu để hiểu đánh đổi, không phải cấu hình tối ưu cho mọi engine hay workload.
 
-Khi memtable đạt ngưỡng, writer cần chuyển sang memtable mới ngay; memtable cũ vẫn phải đọc được trong lúc flush. File đích chưa hoàn thành không được đưa vào read view. Sau khi SSTable ghi xong, engine atomically publish manifest/table version mới để readers thấy SSTable và bỏ immutable memtable tương ứng khỏi view. Chỉ sau publication an toàn mới có thể trim WAL segment chứa các write đã được flush.
+Thử tính quy mô: 10 triệu khóa nhân 10 bit là 100 triệu bit, tức khoảng **12,5 MB** cho riêng mảng bit thô, chưa tính làm tròn theo block, metadata và cấu trúc quản lý. Chi phí thường được tính theo dữ liệu mà các SSTable giữ, không chỉ theo số khóa đang còn sống ở tầng logic: phiên bản cũ và tombstone có thể còn nằm trong file chờ compaction. Nhiều filter có thể cộng lại thành một phần đáng kể của cache.
 
-Compaction cũng tạo view mới: file cũ tiếp tục phục vụ reader đang mở; file output phải ghi xong và kiểm chứng metadata trước khi publication; obsolete file chỉ xóa khi reader không còn reference. Nếu đồng thời nhiều compaction chọn cùng input, cần reservation/version checks để tránh hai output cạnh tranh. Đây là correctness protocol, không chỉ là housekeeping.
+Chi phí ấy đáng trả đến đâu phụ thuộc tần suất đọc khóa không tồn tại, số SSTable ứng viên và giá của lần đọc bị tránh. Bloom filter giúp nhiều nhất với point lookup; query đọc nhiều khóa đã biết trước hoặc range scan có thể hưởng lợi ít hơn. Cũng cần phân biệt filter được ghim trong RAM với filter được cache theo block. RocksDB hỗ trợ các lựa chọn filter toàn file, filter chia partition và cách cache index/filter; layout cụ thể ảnh hưởng lượng RAM tối đa phải nạp cho một lần đọc.
 
-*Database Internals*, ch. 7, giải thích lookup, iterator merge, reconciliation, SSTable/filter và concurrent table-view publication. Đọc cùng [RocksDB overview](https://github.com/facebook/rocksdb/wiki/RocksDB-Overview) để xem cách một implementation hiện đại diễn đạt block, table và compaction concepts.
+## Bên trong một SSTable: index đưa ta tới block
+
+SSTable là file bất biến được ghi theo thứ tự comparator. Ở mức học khái niệm, nó có **data blocks**, **index**, và có thể có **filter hoặc metadata**. Một index thưa không cần giữ con trỏ cho mọi record: nó có thể giữ fence key để xác định block có khoảng khóa bao phủ key cần tìm. Sau đó engine chỉ cần quét bên trong block ấy. Một số format chọn index khác hoặc chia index/filter thành nhiều partition.
+
+```mermaid
+flowchart TB
+  Q["Tìm key k"] --> X["Index: block nào bao phủ k?"]
+  Q --> Y["Filter: file/partition có thể chứa k?"]
+  Y -->|maybe| X
+  X --> B1["Data block 1"]
+  X --> B2["Data block 2"]
+  B1 --> C["Đọc từ block cache hoặc storage"]
+  B2 --> C
+```
+
+Sơ đồ diễn tả quan hệ tham chiếu, không khẳng định mọi định dạng có cùng thứ tự byte. Một định dạng RocksDB BlockBasedTable cụ thể đặt các block dữ liệu cùng các meta block, và footer chứa handle để tìm index/metaindex; metaindex trỏ tới filter/properties khi có. Tài liệu của RocksDB cũng phân biệt filter toàn file, filter chia partition và một dạng filter theo block cũ. Vì vậy không nên dạy “mọi SSTable có đúng một Bloom filter ở vị trí X” như một quy tắc phổ quát.
+
+Kích thước block là một đánh đổi. Block nhỏ giảm lượng dữ liệu phải đọc thừa cho point lookup, nhưng tăng số block, metadata và thao tác I/O. Block lớn hợp với đọc tuần tự hơn, nhưng một point lookup có thể kéo thêm nhiều byte vào cache. Compression giảm byte lưu trữ và byte đọc, đổi lại cần CPU để giải nén. Prefix compression hoặc encoding của format có thể giảm kích thước thêm nữa; cách tìm và giải mã phụ thuộc layout cụ thể.
+
+## Multiway merge sắp thứ tự; reconciliation chọn giá trị
+
+Mỗi memtable hoặc SSTable có iterator riêng. Để tạo một luồng có thứ tự từ **k** iterator, merge-iteration giữ phần tử đầu của mỗi nguồn trong min-heap:
+
+1. Đưa đầu iterator còn dữ liệu vào heap.
+2. Lấy phần tử nhỏ nhất theo comparator.
+3. Tiến iterator đã cung cấp phần tử ấy, rồi đưa phần tử kế tiếp vào heap.
+4. Khi xuất hiện nhiều phiên bản của cùng user key, gom chúng lại để reconciliation quyết định bản nào thuộc read view.
+
+Nếu tiêu thụ **n** record từ **k** nguồn, heap cần khoảng **O(k)** bộ nhớ và thao tác chọn phần tử thường tốn **O(log k)**; toàn bộ phép merge có chi phí khoảng **O(n log k)**. Đây là cách tránh nạp toàn bộ file vào RAM rồi sort lại.
+
+Merge-iteration tự nó chỉ tạo thứ tự. Nó không thể tự kết luận bản ghi đầu tiên theo thứ tự byte là kết quả cuối. Reconciliation cần metadata của record—chẳng hạn timestamp hay sequence number—để quyết định phiên bản nào mới hơn và có thể nhìn thấy. Bản cũ bị phiên bản mới hơn che thì không được trả cho client; tombstone che giá trị cũ dù tombstone không phải giá trị để trả về.
+
+Quay lại **cart:42**:
+
+| Read view | Bỏ qua | Phiên bản nhìn thấy mới nhất | Kết quả |
+| --- | --- | --- | --- |
+| Snapshot 6 | **pro@9**, tombstone **@12** vì nằm sau snapshot | **basic@4** | **basic** |
+| Snapshot 10 | tombstone **@12** vì nằm sau snapshot | **pro@9** | **pro** |
+| Snapshot 12 | Không có | tombstone **@12** | Không tồn tại |
+
+Ký hiệu **@** trong bảng là sequence trong ví dụ. Trong RocksDB, các update được gắn sequence number và snapshot thông thường cho phép đọc các update tới sequence snapshot; tài liệu chính thức nêu ngoại lệ rằng một số chế độ transaction có quy tắc visibility phức tạp hơn. Hãy dùng bảng như mô hình tư duy, không sao chép nó thành quy tắc nội bộ của một engine khác.
+
+Range scan cũng phải áp dụng cùng logic cho từng user key trong luồng merge: gom các phiên bản của key, chọn kết quả mà snapshot thấy, bỏ key nếu kết quả là tombstone, rồi mới chuyển sang key tiếp theo. **Range tombstone** còn che một khoảng key; ranh giới bao gồm hay loại trừ và tương tác với file boundaries phải được xử lý đúng. Nếu loại tombstone trước khi mọi bản cũ bên dưới không còn có thể xuất hiện, dữ liệu đã xóa có thể sống lại.
+
+## Flush và compaction phải đổi read view an toàn
+
+Khi memtable cần flush, writer chuyển sang memtable mới; memtable cũ vẫn phải tham gia đọc trong khi SSTable đang được ghi. File đích chưa hoàn tất không được xem như bảng đọc hợp lệ. Khi nội dung đã sẵn sàng, engine công bố một read view mới, trong đó SSTable thay cho memtable đã flush. WAL chỉ được thu hồi theo thứ tự bảo đảm rằng sau crash, recovery vẫn có đủ dữ liệu—từ SSTable đã công bố hoặc từ WAL còn giữ. Mốc sync và format manifest chính xác phụ thuộc engine.
+
+```mermaid
+flowchart LR
+  W["Write"] --> L["WAL"]
+  W --> M["Active memtable"]
+  M -->|switch| I["Immutable memtable: still readable"]
+  M --> N["New active memtable"]
+  I --> S["Write complete SSTable"]
+  S --> P["Publish new table/read view"]
+  P --> R["Retire flushed memtable"]
+  P --> C["Reclaim WAL only when recovery state is safe"]
+```
+
+Một flush an toàn duy trì ba sự thật: ghi mới vào đúng memtable; reader không mất dữ liệu trong lúc chuyển; và WAL không bị bỏ trước khi dữ liệu tương ứng có thể khôi phục. Database Internals mô tả việc chuyển memtable, giữ cả hai phía cho đọc, thay chúng trong table view và trim WAL sau flush. DDIA giải thích rằng file SSTable dở có thể được bỏ sau crash trong khi WAL vẫn là nguồn khôi phục. RocksDB dùng MANIFEST/Version Edit để ghi trạng thái file và phục hồi một phiên bản nhất quán; đây là ví dụ implementation, không phải yêu cầu mọi engine phải dùng file mang đúng tên ấy.
+
+Compaction cũng tạo file output mới rồi đổi table view. Reader đang dùng view cũ cần tiếp tục đọc được các file đầu vào của view ấy; reader mới chuyển sang output sau khi view mới được công bố. Chỉ thu hồi file cũ khi không còn reader nào cần nó. Các compaction chạy đồng thời cũng không được cùng thay thế một input theo cách làm mất hoặc nhân đôi trạng thái.
+
+Tombstone chỉ được loại khỏi lịch sử khi engine biết không còn bản cũ nào có thể bị nó che và không còn snapshot cần phiên bản trước đó. Với database phân tán, thời gian giữ dữ liệu xóa có thể còn phụ thuộc vào replica chưa bắt kịp và quy trình repair. Các điều kiện cụ thể thuộc chính sách compaction/replication của engine; bài [compaction và write amplification](/vi/notes/database/lsm-compaction-and-amplification/) sẽ đi sâu vào việc thu gọn lịch sử và ngân sách I/O.
 
 ## Tự kiểm tra
 
-**Bloom filter nói `maybe present` có nghĩa record chắc chắn ở file?** Không. Nó chỉ có nghĩa cần đọc/kiểm tra thêm.
+**Bloom filter trả “có thể có” thì đã đủ để trả record chưa?** Chưa. Nó chỉ cho biết có thể bỏ qua file hay cần kiểm tra sâu hơn bằng index và data block.
 
-**Hai SSTable có cùng key thì lấy file nào trước?** Chọn theo version/sequence và snapshot semantics; không dựa riêng vào tên file hoặc thứ tự iterator.
+**Vì sao snapshot 6 vẫn thấy basic@4 dù một SSTable mới có pro@9?** Vì pro@9 nằm sau mốc snapshot. Read phải tìm phiên bản mới nhất mà snapshot được phép thấy, không phải phiên bản mới nhất tuyệt đối.
 
-**Có thể xóa WAL khi memtable bắt đầu flush?** Chưa. WAL chỉ được trim sau khi data file hoàn tất và publication bảo đảm nó đã thay memtable trong recovery/read view.
+**Có thể bỏ WAL khi memtable vừa bắt đầu flush không?** Không. Flush mới bắt đầu chưa tạo ra dữ liệu SSTable hoàn chỉnh và trạng thái recovery an toàn. Chỉ thu hồi WAL khi engine bảo đảm một trong các trạng thái đã được lưu đủ để phục hồi dữ liệu.
+
+**Đọc tiếp:** [Bài nền về LSM](/vi/notes/database/lsm-and-write-optimized-storage/), rồi đến [compaction và write amplification](/vi/notes/database/lsm-compaction-and-amplification/). Để xem một triển khai cụ thể, đọc tài liệu chính thức của [RocksDB Bloom filter](https://github.com/facebook/rocksdb/wiki/RocksDB-Bloom-Filter), [BlockBasedTable format](https://github.com/facebook/rocksdb/wiki/Rocksdb-BlockBasedTable-Format), [snapshot](https://github.com/facebook/rocksdb/wiki/Snapshot) và [MANIFEST](https://github.com/facebook/rocksdb/wiki/MANIFEST).

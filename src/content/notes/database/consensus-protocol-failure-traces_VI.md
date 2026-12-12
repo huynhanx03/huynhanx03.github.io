@@ -2,15 +2,15 @@
 title: "Consensus khi có lỗi: theo dấu Paxos, Raft, ZAB và PBFT"
 category: "Database"
 description: "Đi theo các message và trạng thái khi proposer, leader, replica hoặc mạng lỗi giữa một vòng consensus."
-updated: 2026-10-18
+updated: 2026-10-28
 translationKey: "database/consensus-protocol-failure-traces"
 ---
 
-Consensus là để các process quyết định cùng một giá trị, không chỉ để một node phát thông báo. Một giao thức thường cần ba tính chất: **agreement** (không có hai quyết định mâu thuẫn), **validity** (giá trị quyết định phải được đề xuất hợp lệ), và **termination** (các process đúng cuối cùng quyết định khi điều kiện tiến triển được đáp ứng). Trong mạng bất đồng bộ có thể có crash, FLP cho biết không thể bảo đảm termination trong mọi lịch message mà vẫn giữ safety; protocol thực tế dựa vào timeout, eventual synchrony hoặc quorum assumptions.
+Ở [bài trước](/vi/notes/database/distributed-consensus-algorithms/), ta đã phân biệt agreement, integrity, validity và termination. Bài này giữ nguyên các tính chất đó rồi lần theo lịch message tại điểm crash. Cần ghi lại ai đã lưu bền ballot/term, replica nào đã phản hồi, quorum nào đã hình thành và điều gì client thực sự biết. Trong mạng bất đồng bộ, FLP cho biết không thể hứa termination dưới mọi lịch trễ mà vẫn giữ safety. Protocol có thể bảo đảm safety trong lúc chờ; để có tiến triển, thường cần quorum liên lạc được và một khoảng thời gian mạng đủ ổn định. Timeout có thể kích hoạt vòng mới nhưng không chứng minh node cũ đã chết.
 
 ## Reliable broadcast khác atomic broadcast
 
-Reliable broadcast cố gắng bảo đảm một message được giao nhất quán cho nhóm: process đúng giao thì process đúng khác cũng giao, và message không có nguồn hợp lệ không được bịa ra. Nhưng hai node có thể nhận message `m1`, `m2` theo thứ tự khác nhau. **Atomic/total-order broadcast** bổ sung thứ tự giao chung: nếu hai node cùng giao cả hai message thì chúng giao cùng thứ tự.
+Reliable broadcast bảo vệ tập message được giao: nếu một process đúng giao message thì các process đúng khác cuối cùng cũng giao nó, còn message không được broadcast thì không được giao giả. Tên chính xác của các thuộc tính tùy biến thể broadcast. Dù vậy, hai node vẫn có thể nhận `m1`, `m2` theo thứ tự khác nhau. **Atomic/total-order broadcast** bổ sung thứ tự giao chung: các process đúng giao cùng message và theo cùng một thứ tự.
 
 Đây là khác biệt quan trọng với replication log. Cùng dữ liệu nhưng áp dụng `set x=1` rồi `set x=2` có thể cho kết quả khác với thứ tự ngược lại. Atomic broadcast cần thống nhất vị trí log trước khi replica áp dụng lệnh. Một total order trong log chưa tự biến nhiều lệnh thành một transaction SQL atomic; transaction semantics nằm ở tầng khác.
 
@@ -30,6 +30,44 @@ Xét ba acceptor A, B, C và quorum hai node. Các tình huống trong chương 
 
 Hai proposer có thể liên tục mở ballot cao hơn nhau, làm acceptor hứa với ballot mới trước khi proposer kia lấy đủ quorum. Safety vẫn được giữ nhờ ballot và rule adoption, nhưng termination chậm. Multi-Paxos dùng leader ổn định để tái sử dụng phase 1 cho nhiều log slot; leader failure quay lại election/phase 1, còn log cần durable state và snapshot để không tăng vô hạn.
 
+## Cùng một lần crash: Paxos và Raft giữ gì lại?
+
+Ta cho hai protocol gặp cùng một triệu chứng: leader/proposer đã nhận đủ quorum cho lệnh `x`, rồi chết trước khi client nhận phản hồi. Client chỉ biết request bị timeout; trạng thái bền vững trong nhóm replica mới cho biết quyết định đã đi tới đâu.
+
+Với **Paxos**, có ba acceptor `A`, `B`, `C` và majority là hai. `P1` gửi `Accept(10, x)` tới `A` và `B`; cả hai ghi bền rồi trả lời. Value `x` đã **chosen** dù learner hoặc client chưa kịp biết. `P1` chết. Proposer `P2` chạy phase 1 với quorum `{B,C}`. Vì `B` thuộc quorum cũ, nó báo accepted ballot 10 cùng `x`; `P2` phải mang `x` sang proposal ballot cao hơn. Nó không được thay bằng command mới `y`.
+
+Với **Raft**, ba node là leader `L` và followers `F1`, `F2`. Trong term 4, `L` ghi `x` vào log và gửi cho `F1`. Khi `L` và `F1` đã lưu entry, chúng tạo majority nên `x` được committed. Nếu `L` chết trước khi gửi commit notification hoặc trả lời client, entry vẫn phải được giữ. Candidate `F2` có log cũ hơn nên `F1` từ chối vote cho nó; election chưa có majority. Sau timeout tiếp theo, `F1` bắt đầu term mới, được `F2` vote vì log của nó mới hơn, rồi replicate `x` sang `F2`.
+
+| Thời điểm | Paxos | Raft |
+| --- | --- | --- |
+| Trước crash | `A` và `B` đã accept `x`; majority đã hình thành nên `x` chosen. | `L` và `F1` đã lưu `x`; majority đã hình thành nên `x` committed. |
+| Client mất phản hồi | Client chưa biết kết quả, dù quyết định đã được bảo vệ. | Client chưa biết kết quả, dù entry đã được bảo vệ. |
+| Node mới tranh quyền | `P2` phase 1 giao quorum cũ tại `B`, đọc `x` và phải giữ `x`. | `F2` không lấy được vote của `F1` khi log cũ; sau đó `F1` có thể thắng election và giữ `x`. |
+| Sau khi ổn định | Value `x` tiếp tục được báo cho learner. | Entry `x` được đưa tới follower rồi apply theo log order. |
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant L as Raft leader L term 4
+  participant F1 as Follower F1
+  participant F2 as Follower F2
+  C->>L: write x
+  L->>F1: AppendEntries(term 4, x)
+  F1-->>L: x stored durably
+  Note over L,F1: L + F1 form a majority; x is committed
+  L--xC: response is lost when L crashes
+  F2->>F1: RequestVote(term 5), log is stale
+  F1-->>F2: reject vote
+  Note over F1,F2: No majority yet; safety holds while progress waits
+  F1->>F2: RequestVote(term 6), log includes x
+  F2-->>F1: vote for up-to-date candidate
+  F1->>F2: AppendEntries(x)
+  F2-->>F1: x stored
+  Note over F1,F2: F2 can now apply x in log order
+```
+
+Hai protocol có trạng thái và từ vựng khác nhau; phép so sánh ở đây chỉ theo cùng lịch crash. Trong cả hai, timeout của client không phải bằng chứng lệnh đã abort. Nếu client retry, cần một request ID hoặc thao tác idempotent để tránh thực hiện hiệu ứng nghiệp vụ lần thứ hai; điều đó thuộc bài [retry và idempotency](/vi/notes/database/transaction-retries-and-idempotency/), không phải một tính chất tự có của consensus.
+
 ## ZAB: leader epoch, đồng bộ lịch sử rồi mới broadcast
 
 ZAB dùng leader tạm thời và epoch tăng để phân biệt lịch sử trước/sau election. Client có thể kết nối tới follower; follower chuyển request cần thứ tự toàn cục tới leader. Một vòng mới có ba việc lớn:
@@ -38,7 +76,9 @@ ZAB dùng leader tạm thời và epoch tăng để phân biệt lịch sử tr�
 2. **Synchronization:** leader mới đưa followers về cùng lịch sử, hoàn tất proposal đã commit ở epoch trước rồi mới gửi proposal mới.
 3. **Broadcast:** leader đánh số proposal bằng zxid, gửi theo thứ tự và đợi follower xác nhận proposal hiện tại trước khi gửi proposal kế tiếp. Sau quorum acknowledgment, proposal được commit/deliver theo cùng thứ tự. Đường broadcast có hai lượt message: proposal rồi acknowledgment; thông báo commit theo sau.
 
-Nếu leader mất trước khi có quorum cho proposal, proposal chưa được coi là committed. Trong bước đồng bộ, leader mới khôi phục từ follower có proposal đã commit cao nhất rồi stream phần lịch sử còn thiếu; không gom history từ mọi follower. Follower mất leader sẽ khởi tạo election; leader không nhận đủ quorum cũng bước xuống. Epoch làm message của leader cũ không thể được chấp nhận như proposal thuộc epoch hiện tại. Việc giao theo thứ tự giúp replica áp dụng message lặp nhất quán, nhưng thao tác bên ngoài state machine vẫn cần request ID hoặc xử lý idempotent nếu client retry sau khi mất phản hồi.
+Một ACK có nghĩa follower đã ghi proposal bền vững; proposal được commit khi quorum ghi nhận nó. Leader mới phải thấy mọi proposal đã commit vì election chọn lịch sử có zxid cao nhất được quorum giữ. Proposal chưa commit ở epoch cũ có hai khả năng: nếu không nằm trong lịch sử leader mới chọn, nó có thể bị loại bỏ; nếu leader mới nhìn thấy nó, ZAB yêu cầu commit nó trước khi leader mới hoạt động. Vì vậy “chưa có quorum lúc leader cũ chết” chưa đồng nghĩa với “chắc chắn abort”. Discovery/synchronization đưa replica về cùng prefix, rồi mới cho phép broadcast trong epoch mới. Follower mất leader sẽ khởi tạo election; leader không nhận đủ quorum cũng bước xuống. Epoch chặn proposal từ leader cũ bị xử lý như proposal của epoch hiện tại. Xem [ZooKeeper internals](https://zookeeper.apache.org/doc/current/zookeeperInternals.html) để biết điều kiện activation và phục hồi.
+
+Theo một lần lỗi cụ thể, leader epoch `e` gửi `(e,42)` tới followers. Một quorum ghi proposal bền vững và ACK được gửi, nhưng leader chết trước khi mọi follower nhận COMMIT hoặc client nhận response. Proposal đã qua ngưỡng commit; lịch sử election mới phải giữ nó và đồng bộ các replica trước khi nhận ghi tiếp. Ở nhánh khác, leader chết khi chỉ một phần follower đã lưu `(e,43)`, chưa đủ quorum. Lệnh này chưa commit tại thời điểm đó, nhưng nếu leader mới kế thừa proposal trong lịch sử được chọn, nó phải commit proposal trước khi hoạt động; nếu proposal nằm ngoài lịch sử đó, nó có thể bị loại. Từ timeout, client không thể phân biệt hai nhánh. Retry cần request ID để không lặp side effect bên ngoài log.
 
 ## Raft: bầu candidate có log đủ mới
 
@@ -64,7 +104,7 @@ Quorum EPaxos cần đọc đúng theo phiên bản thuật toán. Với `N = 2F
 
 ## PBFT: nhiều replica kiểm tra chéo nhau
 
-Crash-fault protocol giả định node dừng nhưng không nói dối. PBFT còn chịu được tối đa `f` Byzantine replica khi có `n = 3f + 1` node; chẳng hạn chịu `f = 1` cần ít nhất bốn replica. Phần dư ngoài `f` node lỗi Byzantine giúp các replica đúng kiểm tra chéo message ngay cả khi thêm node không phản hồi.
+Crash-fault protocol giả định node dừng nhưng không nói dối. PBFT còn chịu được tối đa `f` Byzantine replica khi có `n = 3f + 1` node; chẳng hạn chịu `f = 1` cần ít nhất bốn replica. Lập luận này giả định membership cố định và message có thể được xác thực; phần dư ngoài `f` node Byzantine giúp replica đúng kiểm tra chéo message ngay cả khi thêm node không phản hồi.
 
 Trong một view, primary có số thứ tự `view mod n`. Nó gắn request với sequence number và digest rồi phát `PRE-PREPARE`. Mỗi backup kiểm tra view, sequence và digest trước khi chấp nhận. Sau đó replica phát `PREPARE` mang cùng view, sequence, digest nhưng không gửi lại payload. Một replica chỉ qua bước prepare khi thấy `2f` prepare khớp từ các backup khác; ngưỡng này buộc các replica đúng nhìn cùng request tại cùng vị trí. Replica đã prepared tiếp tục phát `COMMIT`, rồi đợi `2f + 1` commit khớp, có thể tính cả message của chính nó. Khi đủ ngưỡng, replica thực thi request theo thứ tự và trả lời.
 
@@ -73,6 +113,8 @@ Client thường cần `f + 1` phản hồi giống nhau từ các replica khác
 Khi nghi primary lỗi, replica ngừng xử lý request thường; chúng vẫn tham gia checkpoint và view change. Mỗi replica phát thông báo view change rồi đợi xác nhận. Primary của view kế tiếp bắt đầu view mới sau khi nhận `2f` thông báo view change, mang theo thông tin về các request đã đạt trạng thái an toàn để primary mới không dựng một lịch sử tùy ý.
 
 Replica giữ message trong stable log ít nhất đến khi request được thực thi trên `f + 1` replica. Sau mỗi `N` request (ngưỡng cấu hình), primary tạo stable checkpoint gồm sequence number mới nhất đã phản ánh vào state và digest của state đó. `2f + 1` xác nhận tạo bằng chứng để replica an toàn bỏ message cũ hơn. Replica phục hồi so digest checkpoint và kiểm tra message sau checkpoint; nếu chỉ tin snapshot của một node, quá trình recovery có thể đưa state giả vào cụm.
+
+Các ngưỡng này bảo vệ safety khi tối đa `f` replica Byzantine và membership còn cố định; chúng tự thân không bảo đảm liveness. Nếu mạng mãi không ổn định, primary mới không lấy đủ thông điệp view change, hoặc không còn quorum đúng có thể giao tiếp, request có thể dừng tiến triển. Timeout chỉ khởi động view change; nó không chứng minh primary cũ đã hỏng và không cho phép primary mới tùy ý bỏ request đã đạt trạng thái an toàn.
 
 ## Khi đọc protocol hoặc chọn thư viện
 
@@ -86,4 +128,4 @@ Hãy viết lịch message tại điểm lỗi: ai đã persist ballot/term, ai 
 
 **Vì sao PBFT cần nhiều replica hơn Raft?** Byzantine node có thể nói dối hoặc gửi message mâu thuẫn, nên cần quorum đủ lớn để nhóm đúng vẫn lấn át nhóm lỗi.
 
-*Database Internals*, chương 14. Xem thêm [Raft paper](https://raft.github.io/raft.pdf), [Paxos Made Simple](https://lamport.azurewebsites.net/pubs/paxos-simple.pdf), [ZooKeeper paper](https://www.usenix.org/legacy/event/atc10/tech/full_papers/Hunt.pdf), [EPaxos paper](https://istc-cc.cmu.edu/publications/papers/2013/epaxos-sosp2013.pdf) và [errata của sách](https://www.databass.dev/errata) để đối chiếu protocol và công thức quorum đã sửa.
+*Database Internals*, chương 14. Xem thêm [Raft paper](https://raft.github.io/raft.pdf), [Paxos Made Simple](https://lamport.azurewebsites.net/pubs/paxos-simple.pdf), [ZooKeeper paper](https://zookeeper.apache.org/doc/current/zookeeperInternals), [EPaxos paper](https://istc-cc.cmu.edu/publications/papers/2013/epaxos-sosp2013.pdf) và [errata của sách](https://www.databass.dev/errata) để đối chiếu protocol và công thức quorum đã sửa.

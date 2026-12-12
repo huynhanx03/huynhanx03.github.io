@@ -2,35 +2,65 @@
 title: "Hàng đợi I/O và lập lịch thiết bị lưu trữ"
 category: "Operating System"
 tags: ["operating-system", "io", "storage"]
-description: "Theo dõi request từ ứng dụng qua block layer tới thiết bị và hiểu queue depth ảnh hưởng latency/throughput ra sao."
-updated: 2026-10-16
+description: "Theo dấu request qua nhiều hàng đợi, hiểu queue depth và chọn cách đo latency cùng throughput."
+updated: 2026-10-30
 translationKey: "operating-system/disk-queueing-and-io-scheduling"
 ---
 
-Khi nhiều process phát sinh I/O, request đi qua filesystem, block layer, driver và controller trước khi thiết bị xử lý. Mỗi tầng có thể xếp hàng, gộp, chia hoặc sắp lại request. Thời gian chờ queue có thể lớn hơn thời gian thiết bị thực hiện thao tác.
+Một request đọc/ghi không đi thẳng từ process xuống platter hay NAND. Nó đi qua filesystem, block layer, driver và controller; mỗi tầng có thể giữ, gộp, chia hoặc sắp thứ tự request. Vì vậy **latency của một I/O gồm cả thời gian xếp hàng lẫn thời gian thiết bị phục vụ**.
 
-## Queue depth và trade-off
+## Queue depth đang đếm cái gì?
 
-Queue depth cao giữ thiết bị bận và có thể tăng throughput, đặc biệt với SSD/NVMe hỗ trợ nhiều request song song. Nhưng request phải chờ lâu hơn trong queue có thể làm tail latency tăng. Queue depth thấp giảm chờ nhưng có thể để thiết bị nhàn.
+Queue depth (QD) là số request đang chờ hoặc đang được xử lý tại một phạm vi nhất định. Queue ở application, filesystem, Linux block layer và thiết bị không nhất thiết có cùng độ sâu. Một request cũng có thể bị giữ trong ứng dụng trước khi kernel nhìn thấy nó.
 
-Scheduler trên HDD có thể sắp request để giảm seek; với SSD, tối ưu theo vị trí cơ học ít hữu ích hơn. Linux có scheduler và policy phù hợp loại thiết bị/workload; lựa chọn mặc định của kernel thay đổi theo loại thiết bị.
+Ở máy HDD, scheduler có thể sắp lại request để giảm seek; cách đó thường đổi thời gian chờ của process này lấy việc giảm chuyển động đầu đọc tổng thể. Với SSD/NVMe, tối ưu theo vị trí cơ học ít ý nghĩa hơn, nhưng fairness, hạn chế starvation, merge và latency vẫn quan trọng.
 
-## Buffered, direct và durability
+Linux dùng multi-queue block layer (blk-mq): request có thể đi qua software queue theo CPU và hardware dispatch queue tùy driver. Scheduler chỉ có thể sắp request còn nằm trong phạm vi queue mà nó quản lý; controller có thể xử lý đồng thời hoặc hoàn tất khác thứ tự submit. Vì thế submit order không tự bảo đảm completion order.
 
-Buffered write có thể được ACK cho process khi data vào page cache, trước khi storage ổn định. Writeback chạy sau. Direct I/O bỏ qua một phần page cache nhưng có yêu cầu alignment và không tự tạo durability. `fsync`/`fdatasync`, flush/FUA và bảo đảm controller quyết định semantics bền.
+## Tăng QD: thông lượng đổi lấy thời gian chờ
 
-## Đo và khoanh vùng
+Một thiết bị có thể cần nhiều request đồng thời để giữ các kênh NAND bận. QD thấp có thể làm thiết bị đói việc; QD cao giúp tận dụng song song nhưng tạo thêm request phải chờ. Một quan hệ gần đúng từ Little's law là:
 
-`iostat -xz` cho utilization, await và queue; `pidstat -d` liên hệ I/O với process; `iotop` cho hoạt động theo process nếu có quyền. Utilization gần 100% không tự chứng minh thiết bị là bottleneck; so latency, throughput, queue depth và ứng dụng. SSD có thể xử lý nhiều queue đồng thời nên `%util` cần diễn giải theo thiết bị.
+**request đang bay ≈ throughput × latency trung bình**
+
+Giả sử một lần đo minh họa có QD trung bình 8 và latency 1 ms, thì throughput xấp xỉ 8,000 IOPS. Nếu workload khác đẩy latency lên 8 ms nhưng thiết bị vẫn chỉ xử lý trung bình 8 request, throughput gần đúng chỉ 1,000 IOPS. Đây là phép tính minh họa từ số đo giả định, không phải dự đoán cho mọi SSD. QD cao tự nó không nói hiệu năng tốt; cần nhìn cùng lúc throughput, latency và phân phối tail.
+
+Queue dài thường làm p99/p99.9 tăng trước khi throughput tăng thêm. Với dịch vụ tương tác, vài request bị giữ lâu có thể quan trọng hơn mức IOPS trung bình. Với batch, tăng latency có thể chấp nhận được nếu throughput tăng đủ nhiều.
+
+## Linux I/O scheduler không phải một nút “nhanh hơn”
+
+Tùy kernel, driver và thiết bị, danh sách scheduler có thể có **none**, **mq-deadline**, **bfq** hoặc **kyber**.
+
+- **none** bỏ bước sắp lịch bổ sung ở tầng block; request vẫn có thể được queue trong driver và thiết bị.
+- **mq-deadline** ưu tiên giới hạn thời gian chờ theo hướng đọc/ghi trong các trường hợp mà scheduler quản lý.
+- **bfq** hướng tới chia sẻ tài nguyên theo nhóm/process và fairness cho thiết bị hỗ trợ.
+- **kyber** điều tiết độ trễ theo lớp request trong các cấu hình có scheduler này.
+
+Tên scheduler có mặt không đồng nghĩa phù hợp mọi workload. Driver có thể không cung cấp mọi lựa chọn; mặc định cũng khác giữa thiết bị và kernel. Có thể xem lựa chọn đang có bằng lệnh cat /sys/block/DEVICE/queue/scheduler; không đổi setting trên production chỉ dựa vào một benchmark ngắn.
+
+## Đo thay vì đoán từ utilization
+
+iostat -xz 1 giúp xem throughput, average request size, average queue và await; pidstat -d liên hệ I/O với process. Cần ghi rõ loại I/O buffered/direct, kích thước block, read/write mix, QD, filesystem, device và thời gian chạy.
+
+%util gần 100% trên một HDD tuần tự có thể là dấu hiệu thiết bị luôn bận; trên NVMe nhiều queue, nó không đơn giản bằng “100% nghĩa đã hết khả năng”. So sánh latency tail, throughput và queue theo cùng workload. Nếu storage chậm vì dirty-page writeback hoặc sync barrier, chỉ tăng QD có thể làm phần chờ khó hơn chứ không sửa nguyên nhân.
 
 ## Tự kiểm tra
 
-**Queue depth cao luôn tốt?** Không; có thể tăng latency.
+**QD 64 luôn nhanh hơn QD 8?** Không. Có thể tận dụng thêm song song, nhưng cũng có thể chủ yếu tăng thời gian chờ và tail latency.
 
-**Ghi xong `write()` đã chắc chắn xuống đĩa?** Không nhất thiết.
+**Scheduler none nghĩa là không có queue?** Không. Nó bỏ scheduler ở một tầng; driver/controller vẫn có thể xếp và xử lý request.
 
-**`%util` 100% trên NVMe nói rõ thiết bị đã bão hòa?** Không nếu thiếu thông tin queue và latency.
+**NVMe hoàn tất theo thứ tự submit?** Không nên giả định vậy. Dùng request ID/completion để khớp kết quả với thao tác ban đầu.
 
 ## Đọc tiếp
 
-RAID thêm nhiều thiết bị vào đường I/O nhưng cũng tạo parity, write amplification hoặc write hole tùy mức.
+- [Disk scheduling algorithms](../disk-scheduling-and-queues/) so sánh FCFS, SSTF, SCAN và fairness trên HDD.
+- [SSD, garbage collection, TRIM và NVMe queue](../ssd-gc-trim-nvme-queues/) giải thích queue và công việc nội bộ của flash.
+- [Hợp đồng I/O: buffer, completion và durability](../io-durability-contracts/) tách completion khỏi việc ghi bền vững.
+
+## Nguồn tham khảo
+
+- [Linux kernel: blk-mq](https://docs.kernel.org/block/blk-mq.html), đường multi-queue của block layer.
+- [Linux kernel: Switching I/O schedulers](https://docs.kernel.org/block/switching-sched.html), các lựa chọn runtime theo thiết bị/kernel.
+- [Linux kernel: BFQ](https://docs.kernel.org/block/bfq-iosched.html), mục tiêu fairness và chi phí scheduler.
+

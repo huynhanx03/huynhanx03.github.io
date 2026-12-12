@@ -1,59 +1,74 @@
 ---
-title: "Lập lịch CPU: tối ưu mục tiêu nào?"
+title: "Lập lịch CPU: mục tiêu nào đang được tối ưu?"
 category: "Operating System"
 tags: ["scheduling", "process", "operating system"]
-description: "Phân biệt response time, turnaround, waiting time, fairness và utilization trước khi chọn thuật toán lập lịch."
-updated: 2026-10-16
+description: "Theo dõi turnaround, waiting, response, throughput và fairness để hiểu vì sao một scheduler không thể tối ưu mọi mục tiêu cùng lúc."
+updated: 2026-10-27
 translationKey: "operating-system/scheduling-goals"
 ---
 
-CPU không thể chạy tất cả process đồng thời trên một lõi. Khi nhiều process ở trạng thái ready, scheduler chọn ai được chạy tiếp. Không có thuật toán tốt nhất cho mọi tình huống, vì hệ tương tác, batch job và máy chủ đều quan tâm các mục tiêu khác nhau.
+Khi nhiều process cùng ở trạng thái ready, một lõi CPU chỉ chạy được một process tại một thời điểm. Scheduler chọn lượt tiếp theo. Muốn so sánh hai cách chọn, trước hết phải thống nhất workload và đo điều người dùng thật sự quan tâm; nếu không, cùng một lịch chạy có thể trông tốt theo metric này nhưng tệ theo metric khác.
 
-## Các đại lượng cần phân biệt
+## Bắt đầu bằng một mô hình đủ đơn giản
 
-- **Turnaround time:** từ lúc job đến tới lúc hoàn tất.
-- **Waiting time:** tổng thời gian job chờ trong hàng ready.
-- **Response time:** từ lúc có yêu cầu tới phản hồi đầu tiên hữu ích.
-- **Throughput:** số job hoàn tất trên một đơn vị thời gian.
-- **CPU utilization:** tỷ lệ thời gian CPU làm việc hữu ích theo cách đo.
-- **Fairness:** mức công bằng giữa các job hoặc nhóm người dùng.
+Để suy luận về thuật toán, ta tạm xét một CPU, các job chỉ chạy CPU, cùng sẵn sàng tại thời điểm 0 và có burst CPU đã biết. Một số thuật toán còn cho job chạy đến hết burst; một số cho phép ngắt nó. Đây là mô hình học tập, không phải mô tả đầy đủ của một máy thật. Chương này sẽ lần lượt bỏ giả định “đến cùng lúc”, “không có I/O” và “biết trước thời lượng”.
 
-Giảm turnaround trung bình có thể khiến job dài chờ lâu; tăng throughput bằng cách gom workload có thể làm người dùng tương tác thấy phản hồi chậm. Cần chọn tiêu chí theo mục đích hệ thống và đo phân vị phù hợp.
+Một **CPU burst** là khoảng process đang chạy CPU liên tục trước khi block, nhường CPU hoặc kết thúc. Nếu process chờ I/O, thời gian đó không phải CPU burst và process không nằm trong ready queue trong suốt thời gian bị block.
 
-## Preemptive và non-preemptive
+## Ba mốc thời gian không thể đánh đồng
 
-Scheduler **non-preemptive** để process đang chạy tiếp tục cho tới khi tự nhường hoặc kết thúc. Cách này đơn giản nhưng một job dài có thể khiến job tương tác phải chờ.
+Với một job, gọi `arrival` là lúc đến hệ thống, `first_run` là lúc được CPU chạy lần đầu, và `finish` là lúc hoàn tất:
 
-Scheduler **preemptive** có thể tạm dừng process, lưu trạng thái và chuyển sang process khác, ví dụ khi timer hết quantum hoặc job ưu tiên cao sẵn sàng. Preemption tăng khả năng đáp ứng nhưng tạo context-switch overhead và cần đồng bộ kernel cẩn thận.
+```text
+turnaround = finish - arrival
+response   = first_run - arrival
+```
 
-## Một ví dụ về đánh đổi
+**Turnaround time** tính toàn bộ thời gian từ lúc đến đến lúc xong. Nó gồm CPU time, thời gian chờ trong ready queue và cả thời gian bị block vì I/O. **Response time** trong mô hình lập lịch của OSTEP là thời gian từ lúc đến đến lần đầu được scheduler chạy. Với ứng dụng tương tác, độ trễ đến kết quả người dùng nhìn thấy có thể khác mốc “được chạy lần đầu”; khi đo dịch vụ, hãy định nghĩa mốc phản hồi cụ thể.
 
-Giả sử A cần CPU 20 ms, B cần 2 ms, cả hai đến gần như cùng lúc. Nếu A chạy trước non-preemptive, B chờ gần 20 ms mới nhận kết quả. Nếu biết thời gian chạy và chọn job ngắn trước, waiting time trung bình có thể giảm. Nhưng ở hệ tương tác, liên tục ưu tiên job ngắn có thể khiến job dài bị starvation.
+**Ready-queue waiting time** chỉ cộng những khoảng job đã sẵn sàng nhưng chưa được CPU chọn. Trong workload chỉ có CPU, không có I/O, ta có thể tính `waiting = turnaround - tổng CPU burst`. Có I/O thì phải trừ riêng thời gian blocked hoặc cộng trực tiếp các khoảng ở ready; lấy turnaround trừ CPU burst sẽ gộp nhầm thời gian I/O vào waiting.
 
-Trong thực tế, scheduler thường không biết chính xác thời gian còn lại. Nó dùng ưu tiên, quantum, lịch sử sử dụng và nhóm tài nguyên để xấp xỉ mục tiêu.
+## Các mục tiêu rộng hơn
 
-## Fairness không tự đồng nghĩa equal share
+| Metric | Câu hỏi nó trả lời | Điều nó không tự nói lên |
+| --- | --- | --- |
+| Turnaround | Một job mất bao lâu để hoàn tất kể từ lúc đến? | Người dùng có nhận phản hồi sớm hay không |
+| Response | Job được chạy lần đầu nhanh đến đâu? | Job hoàn tất nhanh hay tổng độ trễ tới kết quả hữu ích |
+| Ready waiting | Job phải chờ CPU bao lâu khi đã sẵn sàng? | Thời gian chạy và thời gian chờ I/O |
+| Throughput | Có bao nhiêu job hoàn tất trong một khoảng thời gian? | Mỗi job hoặc nhóm người dùng có được phục vụ công bằng không |
+| CPU utilization | CPU bận bao nhiêu phần thời gian theo cách đo đã chọn? | CPU bận có tạo ra tiến triển hữu ích hay hệ thống có latency tốt không |
+| Fairness | CPU được chia theo quy tắc công bằng đã định nghĩa ra sao? | “Công bằng” nếu chưa nói đơn vị là thread, người dùng hay nhóm dịch vụ |
 
-Chia CPU đều theo thời gian có thể không công bằng giữa một task người dùng và hàng nghìn worker của một tenant. Hệ thống có thể áp dụng trọng số, quota hoặc fairness theo nhóm. Định nghĩa fairness cần tính tới ranh giới người dùng, dịch vụ và ưu tiên.
+Turnaround và fairness có thể xung đột: luôn chạy job ngắn trước có thể giúp nhiều job hoàn tất sớm, nhưng một job dài có thể chờ rất lâu. Chia lượt CPU đều thường giúp job đang hoạt động có cơ hội chạy sớm, nhưng có thể kéo dài thời điểm hoàn tất. Vì vậy, không có một con số tổng quát thay thế được mục tiêu của workload.
 
-Ưu tiên quá cao kéo dài có thể làm task khác đói CPU. Aging, quota và giới hạn thời gian là những công cụ giảm starvation. Mỗi chính sách có ý nghĩa vận hành và nên được quan sát.
+Utilization cũng cần đọc đúng. CPU utilization cao có thể là dấu hiệu tài nguyên được dùng tốt; nhưng nếu CPU bận quay vòng chờ lock hoặc xử lý công việc vô ích, con số cao không chứng minh hệ thống khỏe. Với dịch vụ tương tác, throughput trung bình cũng chưa cho biết tail latency. Chọn metric và cửa sổ đo trước khi diễn giải biểu đồ.
 
-## Tóm tắt
+## Preemption là khả năng của cơ chế; chọn ai là chính sách
 
-- Scheduler chọn process/thread ready để dùng CPU.
-- Turnaround, waiting, response, throughput và utilization là mục tiêu khác nhau.
-- Preemption tăng đáp ứng nhưng có overhead và phức tạp hơn.
-- Job ngắn trước có thể giảm waiting trung bình nhưng gây starvation cho job dài.
-- Fairness phụ thuộc cách định nghĩa nhóm và trọng số, không chỉ chia đều thời gian.
+Scheduler **non-preemptive** thường để job đang chạy tiếp tục đến khi nó kết thúc burst, block hoặc tự nhường CPU. Scheduler **preemptive** có thể tạm dừng job để chạy job khác, chẳng hạn khi timer interrupt báo hết quantum. Preemption giúp phản ứng trước job mới đến, nhưng cần lưu và khôi phục trạng thái; chuyển ngữ cảnh và thay đổi trạng thái cache/TLB cũng có thể tạo chi phí.
+
+Timer interrupt và context switch là cơ chế cho phép kernel lấy CPU về và chuyển lượt. Quy tắc “chạy job ngắn nhất” hay “chia quantum luân phiên” là chính sách. Cơ chế tốt không tự quyết định chính sách nào phù hợp; chính sách cũng không thể dùng preemption nếu cơ chế không cho kernel giành lại CPU an toàn.
+
+## Thử tính với một job bị block
+
+Giả sử job đến lúc 10 ms, được chạy lần đầu ở 12 ms, dùng CPU tổng cộng 3 ms, block vì I/O 8 ms, chờ ready tổng cộng 2 ms, rồi hoàn tất lúc 25 ms.
+
+- `response = 12 - 10 = 2 ms`.
+- `turnaround = 25 - 10 = 15 ms`.
+- `ready waiting = 2 ms`; phần còn lại là 3 ms CPU và 8 ms blocked.
+
+Ba phần cộng lại đúng 15 ms. Nếu gọi cả 10 ms không chạy CPU là “waiting”, ta mất thông tin quan trọng: scheduler không thể giúp một job đang chờ thiết bị bằng cách cấp thêm CPU.
 
 ## Tự kiểm tra
 
-**Giảm thời gian phản hồi đầu tiên đồng nghĩa job hoàn tất nhanh hơn?** Không; response time và turnaround đo những mốc khác nhau.
+**Một job có turnaround 30 ms và dùng CPU 5 ms. Nó đã chờ CPU 25 ms?** Chưa thể kết luận. Nếu có 12 ms blocked vì I/O thì ready waiting là 13 ms; cần biết trạng thái của các khoảng còn lại.
 
-**Preemptive scheduling không có chi phí?** Sai; lưu trạng thái, chuyển context và cạnh tranh cache có thể tốn tài nguyên.
+**Response time giảm thì turnaround chắc chắn giảm?** Không. Một job có thể được chạy sớm rồi bị chia CPU thành nhiều lượt, nên phản hồi đầu đến sớm nhưng hoàn tất muộn hơn.
 
-**Ưu tiên cao luôn là chính sách tốt?** Chỉ khi mục tiêu và giới hạn rõ; nếu không, task khác có thể bị đói.
+**CPU utilization gần 100% chứng minh người dùng thấy hệ thống nhanh?** Không. Cần xem job ở ready hay blocked, response/tail latency, throughput và công việc CPU đang làm.
 
 ## Đọc tiếp
 
-Các thuật toán FCFS, SJF, Round Robin và multi-level feedback queue hiện thực những đánh đổi này theo các cách khác nhau.
+[Các thuật toán lập lịch cơ bản](/vi/notes/operating-system/scheduling-algorithms/) giữ nguyên một workload rồi thay chính sách để xem từng metric đổi ra sao. Bài [ví dụ lập lịch có lời giải](/vi/notes/operating-system/scheduling-worked-example/) đi qua từng mốc trên timeline.
+
+Nguồn nền: *Operating Systems: Three Easy Pieces*, chương 7, §§7.1–7.2 và §7.6 (bản PDF trong `book-os-network`, PDF pp. 83–94; chương in pp. 1–12). Các metric throughput/utilization và ví dụ có I/O trong bài là phần giải thích bổ sung để nối mô hình với workload thực tế.

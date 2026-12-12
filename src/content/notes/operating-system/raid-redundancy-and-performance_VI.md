@@ -3,7 +3,7 @@ title: "RAID: hiệu năng, dung lượng và khả năng chịu lỗi"
 category: "Operating System"
 tags: ["storage", "raid", "reliability"]
 description: "Hiểu striping, mirroring, parity và vì sao RAID không thay thế backup."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/raid-redundancy-and-performance"
 ---
 
@@ -49,4 +49,4 @@ RAID có thể triển khai bằng controller phần cứng hoặc phần mềm 
 
 ## Đọc tiếp
 
-RAID cung cấp thiết bị logic; filesystem bên trên tổ chức file và directory.
+Đọc tiếp bài [RAID levels và parity write hole](/vi/notes/operating-system/raid-levels-write-hole/) để tính ánh xạ, dung lượng và chi phí I/O; bài [rebuild, scrubbing và failure mode](/vi/notes/operating-system/raid-rebuild-scrubbing-and-failure-modes/) đi sâu vào lỗi khi tái dựng dữ liệu. Filesystem phía trên RAID vẫn phải tổ chức file, directory và xử lý crash consistency.

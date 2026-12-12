@@ -1,9 +1,10 @@
 import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 import tailwindcss from "@tailwindcss/vite";
-import { unified } from "@astrojs/markdown-remark";
+import { satteri } from "@astrojs/markdown-satteri";
 import { stripLeadingHeading } from "./src/plugins/strip-leading-heading.mjs";
 import { noteVisualization } from "./src/plugins/note-visualization.mjs";
+import { noteSectionNumbering } from "./src/plugins/note-section-numbering.mjs";
 
 const site = process.env.PUBLIC_SITE_URL ?? "https://huynhanx03.github.io";
 const base = process.env.PUBLIC_BASE_PATH || undefined;
@@ -28,6 +29,9 @@ export default defineConfig({
   },
   markdown: {
     shikiConfig: { themes: { light: "github-light", dark: "github-dark" }, defaultColor: false },
-    processor: unified({ remarkPlugins: [stripLeadingHeading, noteVisualization] }),
+    processor: satteri({
+      mdastPlugins: [stripLeadingHeading, noteVisualization],
+      hastPlugins: [noteSectionNumbering],
+    }),
   },
 });

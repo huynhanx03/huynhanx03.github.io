@@ -3,7 +3,7 @@ title: "Cấp phát bộ nhớ: allocator quản lý vùng trống ra sao?"
 category: "Operating System"
 tags: ["memory", "allocator", "heap"]
 description: "Khám phá free list, kích thước cấp phát, fragmentation và những chi phí ẩn của allocation."
-updated: 2026-10-16
+updated: 2026-10-30
 translationKey: "operating-system/memory-allocation"
 ---
 
@@ -20,6 +20,8 @@ Allocator có thể lấy một vùng lớn từ kernel rồi chia nhỏ để p
 Một mô hình dạy học là free list: danh sách các khối đang trống. Khi cần `n` byte, thuật toán tìm block vừa đủ hoặc lớn hơn, tách phần dư nếu đáng làm, rồi ghi metadata. Các chiến lược như first fit hoặc best fit giúp thảo luận đánh đổi, nhưng allocator sản xuất thường dùng cấu trúc chuyên biệt, cache theo luồng và nhiều vùng quản lý.
 
 Tách block quá nhỏ có thể tạo nhiều mảnh khó dùng; giữ block lớn làm tăng lãng phí nội bộ. Khi hai block trống liền nhau, gộp chúng có thể giảm phân mảnh, nhưng không phải mọi block trống đều liền nhau.
+
+Đây là bản đồ tổng quát. [Bài quản lý vùng trống](../free-space-management/) theo cùng một free list để so sánh first fit, best fit, worst fit, split, coalesce, segregated lists và buddy allocation; bài đó cũng giải từng bước các trace trong bài tập OSTEP.
 
 ## Hai kiểu phân mảnh
 

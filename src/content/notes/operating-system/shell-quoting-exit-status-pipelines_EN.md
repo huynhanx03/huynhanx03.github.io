@@ -2,39 +2,123 @@
 title: "Shell Quoting, Exit Status, and Safe Pipelines"
 category: "Operating System"
 tags: ["linux", "shell", "bash"]
-description: "Understand shell expansion order, why quoting matters, and how to keep pipeline failures from being hidden."
-updated: 2026-10-16
+description: "Follow how a shell turns a command line into arguments and streams, then preserve failures when programs are connected."
+updated: 2026-10-28
 translationKey: "operating-system/shell-quoting-exit-status-pipelines"
 ---
 
-A shell does not simply pass a line of text unchanged to a program. It parses syntax, expands variables and wildcards, splits words, then invokes the program. Many script bugs happen because the shell turns one value into several arguments or interprets unintended characters.
+A shell does not simply pass a line of text unchanged to a program. It reads syntax, recognizes operators such as `|` and `>`, expands variables and commands, and may split values into words and expand wildcards before invoking a program. Many quoting bugs happen because we think “this is one filename,” while the shell has already turned it into several arguments.
 
-## Quotes define argument boundaries
+The examples here use Bash. `sh`, Bash, Zsh, and PowerShell do not share the same syntax or rules in every case; choose an interpreter explicitly in a script's shebang and do not casually mix syntax from different shells.
 
-`"$file"` keeps a variable's value as one argument even if its name contains spaces. Without quotes, word splitting and glob expansion may turn one path into several arguments. Single quotes preserve their contents literally; double quotes still allow some expansions such as `$name` and `$(command)`.
+## How does the shell create arguments?
 
-When iterating over arbitrary filenames, do not assume names contain no newline or spaces. Use `find ... -print0` with `xargs -0`, or a loop that reads null-delimited names. For configuration data, pass it through stdin or a file rather than constructing a shell command string.
+Suppose we want to search `/etc/passwd` for the text `r.*t`:
 
-## Exit status and pipelines
+```sh
+grep r.*t /etc/passwd
+```
 
-A command commonly returns status `0` for success and a nonzero status for error; the exact meaning is defined by the program. Read `$?` immediately after the command you need to check. `if command; then ...` is often clearer than manually comparing a status.
+The shell handles the `*` wildcard before `grep` runs. If the current directory contains names that begin with `r` and end with `t`, the shell may replace `r.*t` with those filenames. `grep` then receives a different command from the one we intended. Quote the pattern so the shell passes it unchanged:
 
-In Bash, a pipeline's default status is the status of its final command. `set -o pipefail` makes the pipeline fail if any component fails. `set -e` has contextual exceptions and does not replace explicit error handling; reliable scripts must check important steps and perform cleanup.
+```sh
+grep -- 'r.*t' /etc/passwd
+```
 
-## Subshells and environment variables
+A useful simplified model is: the shell parses syntax; expands variables, command substitutions, and arithmetic; may perform word splitting and then globbing on unquoted words; and finally removes the quotes used to control the shell. Quotes do not reach the program as literal characters. The shell also processes redirections to connect stdin/stdout/stderr before the command runs.
 
-`$(command)` runs command substitution and strips trailing newlines; process substitution creates a temporary path that can be read like a file. A pipeline may run each component in a subshell, depending on the shell, so a variable changed in a pipeline loop may not be visible outside it.
+`*`, `?`, and `[abc]` are shell filename patterns; they are not regular expressions. A pattern passed to `grep` is a regular expression and normally needs quoting. Choose where expansion should occur: leave a desired shell wildcard outside quotes; quote a regular expression or data that the program should receive unchanged.
 
-Shell variables reach child processes automatically only when exported. Pass external data such as filenames, URLs, or user input as separate arguments rather than interpolating it into shell code.
+## Single quotes, double quotes, and backslashes
+
+| Form | What the shell does | When to use it |
+| --- | --- | --- |
+| `'literal * $name'` | Preserves the characters inside; does not expand variables or wildcards. | Literal data such as a regex, pattern, or text. |
+| `"$name/*.log"` | Expands `$name`, but keeps the result in one argument and does not expand `*`. | A path containing a variable; leave a wildcard outside quotes if it should expand. |
+| `\*` | Escapes the next character outside quotes. | One special character. |
+
+Double quotes prevent word splitting and globbing but still allow some expansions such as `$name`, `$(command)`, and `$((arithmetic))`. A single-quoted string cannot directly contain another single quote; you can close the quote, escape the quote, and reopen it:
+
+```sh
+printf '%s\n' 'don'\''t split this text'
+```
+
+In a script, `"$100"` does not refer to a variable named `$100`: the shell reads `$1` and appends the two characters `00`. To append `00` to the first argument, write `"${1}00"`; to print the literal text `$100`, use single quotes.
+
+For a filename or variable value, use `"$value"`. `printf '%s\n' "$value"` prints data predictably; `echo` differs between implementations and may treat some strings as options or escapes.
+
+## Script arguments need preserved boundaries
+
+`$1`, `$2`, and so on are positional parameters; `${10}` is the clear way to refer to the tenth argument. `$#` counts arguments, `$0` contains the script name, `$?` contains the last command's status, and `$$` is the shell's process ID. `shift` removes the first argument and shifts the rest to the left.
+
+When forwarding every argument, use `"$@"`:
+
+```sh
+some_command -- "$@"
+```
+
+Use `--` only when the command supports it. `"$@"` recreates every original argument as a separate argument, including paths with spaces and empty arguments. Unquoted `$@` may split a value into several words and expand wildcards. `"$*"` combines all arguments into one string, so it is not a replacement for `"$@"`.
+
+Save a status before running another command:
+
+```sh
+if important_command; then
+    printf '%s\n' 'success'
+else
+    status=$?
+    printf 'command failed: %s\n' "$status" >&2
+    exit "$status"
+fi
+```
+
+Each program defines its own status. Usually `0` means success, but `grep` returns `1` when it finds no match and uses another status for read or syntax errors. Use the command's documentation to distinguish “not found” from “could not read,” rather than treating every nonzero value as the same kind of failure.
+
+## Standard output, standard error, and redirection order
+
+A process commonly reads input from file descriptor 0, writes normal output to 1, and writes errors to 2. A pipeline `a | b` connects `a`'s stdout to `b`'s stdin; stderr does not automatically enter the pipeline.
+
+```sh
+command >result.txt 2>&1
+command 2>&1 >result.txt
+```
+
+These commands differ. In the first, stdout is redirected to the file, then stderr is connected to wherever stdout points — the same file. In the second, stderr is connected to the original stdout before stdout is redirected, so errors still go to the terminal. Redirection order is part of the behavior, not just formatting.
+
+## How can a pipeline hide or preserve errors?
+
+By default, a pipeline's status is the status of its last command. Thus:
+
+```bash
+producer | transformer | consumer
+```
+
+can return `0` if `consumer` succeeds even though `producer` failed. In Bash, `set -o pipefail` makes the pipeline return nonzero when a component fails; its status is that of the rightmost failing command. `pipefail` does not undo data already written by earlier commands and is not available in every `/bin/sh`.
+
+Do not treat `set -e` as a complete error-checking mechanism. Its behavior depends on whether a command appears in `if`, `while`, `&&`, `||`, a pipeline, or a function. For steps that delete, overwrite, or publish data, write an explicit check and decide what each status means.
+
+## Command substitution and subshells
+
+`value=$(command)` puts a command's stdout into a value; Bash removes trailing newlines. This is not suitable for preserving a binary file or an arbitrary list of paths. Avoid `$(ls)` to collect filenames: names may contain newlines, and the shell needs to receive each filename as a separate argument. Use correctly quoted globs, `find -print0`/`xargs -0`, or `find -exec`, depending on the task.
+
+`(cd "$directory" && command)` runs in a subshell; changes to its directory or variables do not change the parent shell. `cd "$directory" && command` in the same shell preserves the directory change if it succeeds. A dot `.` sources a file: its code runs in the current shell and can change the environment; source only trusted files.
+
+A here document `<<EOF` sends multiple lines to stdin and usually still expands variables; `<<'EOF'` keeps the content literal. Quote the marker based on whether the content should expand.
 
 ## Check your understanding
 
-**Is `echo $name` safe for a name containing spaces?** Not reliably; use `printf '%s\n' "$name"`.
+**Does `grep $pattern file` guarantee that `grep` receives `$pattern` unchanged?** No. Quote `"$pattern"` to preserve it as one argument; use single quotes around a literal pattern.
 
-**Does Bash report a failure from `a` in `a | b` by default?** Not necessarily; enable `pipefail` or check separately.
+**Why is `"$@"` different from `"$*"`?** The first preserves each argument; the second combines them into one argument.
 
-**Does `set -e` guarantee the script stops correctly on every error?** No; it has exceptions, so important steps need explicit handling.
+**Does `a | b` fail if `a` fails but `b` returns zero?** Not necessarily. Bash needs `pipefail` or separate status handling.
 
-## Further reading
+**Are `2>&1 >file` and `>file 2>&1` equivalent?** No. Redirections are applied from left to right.
 
-After the shell has built the arguments, text tools such as grep, sed, and awk process streams under their own rules.
+## Read next
+
+[Reliable Shell Scripts: Quoting, Errors, and Cleanup](../shell-scripting-reliability/) applies these rules to input checks, status handling, temporary files, and signals.
+
+## References
+
+- [Bash Reference Manual: quoting](https://www.gnu.org/s/bash/manual/html_node/Quoting.html), [shell expansions](https://www.gnu.org/s/bash/manual/html_node/Shell-Expansions.html), and [special parameters](https://www.gnu.org/s/bash/manual/html_node/Special-Parameters.html)
+- [Bash Reference Manual: pipelines](https://www.gnu.org/s/bash/manual/html_node/Pipelines.html) and [redirections](https://www.gnu.org/s/bash/manual/html_node/Redirections.html)

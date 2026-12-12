@@ -2,7 +2,7 @@
 title: "Consistency model: hệ thống hứa gì với lần đọc và ghi?"
 category: "Database"
 description: "Đọc lịch sử đọc ghi để phân biệt linearizability, sequential, causal, session và eventual consistency."
-updated: 2026-10-18
+updated: 2026-11-23
 translationKey: "database/distributed-consistency-models"
 ---
 
@@ -26,29 +26,58 @@ Các tên này mô tả hành vi quan sát được, không nói hệ thống d�
 
 ## Linearizability: giữ cả thứ tự thời gian thực
 
-Linearizability yêu cầu mỗi thao tác có thể được xem như xảy ra tức thời tại một điểm nằm giữa lúc gọi và lúc trả lời. Điểm tưởng tượng đó gọi là **linearization point**. Nếu write `x = 1` đã trả lời trước khi một read bắt đầu, read đó phải thấy `1` hoặc giá trị mới hơn; nó không thể thấy `0`.
+Linearizability yêu cầu mỗi thao tác có thể được xem như xảy ra tại một điểm nằm giữa lúc gọi và lúc trả lời. Điểm đó gọi là **linearization point**. Nếu một write hoàn tất trước khi read bắt đầu, read phải phản ánh write đó hoặc một write đứng sau nó trong thứ tự hợp lệ; nó không thể quay về trạng thái cũ hơn.
 
-Xét lịch sử với `x = 0` ban đầu:
+Xét `x = 0` ban đầu. Dưới đây là cùng một lịch gọi–trả lời; chỉ kết quả của lần đọc thay đổi:
 
-| Client | Thao tác | Thời điểm |
-| --- | --- | --- |
-| A | `write(x, 1)` | gọi; vẫn đang xử lý |
-| B | `write(x, 2)` | gọi; hoàn tất trước A |
-| C | `read(x) → 1` | sau khi B hoàn tất |
+| Thời điểm | Sự kiện |
+| --- | --- |
+| `t1` | A gọi `write(x, 1)`; thao tác vẫn đang chạy |
+| `t2` | B gọi `write(x, 2)` |
+| `t3` | B nhận kết quả thành công |
+| `t4` | C gọi `read(x)` |
+| `t5` | C nhận kết quả đọc |
+| `t6` | A nhận kết quả thành công |
 
-Lịch này không thể linearizable: B đã hoàn tất trước khi read của C bắt đầu, nên read phải thấy `2` hoặc một write xảy ra sau B. Giá trị `1` sẽ làm lịch sử vi phạm thứ tự thời gian thực. Nếu hai write cùng đang chạy và chưa trả lời, chúng chồng lấn; hệ thống có thể đặt `1` trước `2` hoặc `2` trước `1`, nhưng mọi lần đọc sau đó phải phù hợp với cùng một thứ tự hợp lệ.
+**Lịch hợp lệ:** C đọc được `1`. Vì B hoàn tất trước khi C bắt đầu, mọi thứ tự hợp lệ phải đặt B trước C. Nhưng A chồng lấp cả B lẫn C nên có thể đặt A sau B và trước C: `B → A → C`. Khi đó C đọc `1`, nên lịch này linearizable. Thứ tự B trả lời trước A không ép B phải là write cuối cùng.
 
-Linearizability làm ứng dụng dễ suy luận như đang dùng một bản dữ liệu duy nhất. Đổi lại, các node phải phối hợp để thống nhất lúc một write trở nên có hiệu lực. Điều này thêm round trip và có thể khiến thao tác chờ khi không đạt được quorum. Với nhiều object, linearizable từng object riêng không tự cho ta một transaction nguyên tử trên cả hai object.
+**Lịch bị cấm:** nếu cùng các mốc thời gian trên mà C đọc được `0`, không có thứ tự hợp lệ nào giải thích được kết quả. B phải đứng trước C vì hai thao tác không chồng lấp. Nếu A đứng trước B, giá trị mới nhất là `2`; nếu A đứng giữa B và C, giá trị mới nhất là `1`; nếu A đứng sau C, giá trị tại C vẫn là `2`. Không trường hợp nào cho phép đọc lại giá trị ban đầu `0`.
+
+Vì vậy, đừng suy thứ tự tuần tự chỉ từ thứ tự các response. Hãy vẽ khoảng gọi–trả lời: thao tác không chồng lấp bị buộc theo thời gian thực, còn thao tác chồng lấp có thể được xếp theo hơn một cách. Đây chính là lúc lịch sử và các thứ tự ứng viên giúp ta kiểm tra linearizability.
+
+Linearizability giúp ứng dụng suy luận về một object như thể chỉ có một bản sao được cập nhật tuần tự. Trong một hệ thống nhân bản chịu lỗi, để giữ bảo đảm đó thường cần các node phối hợp; đổi lại là thêm độ trễ, nhất là khi phải đi qua mạng, và có thể ngừng nhận một số thao tác khi không liên lạc được với quorum. Bảo đảm trên từng object riêng không tự tạo transaction nguyên tử trên nhiều object.
+
+Bảo đảm về thời điểm đọc quan trọng với các quyết định như giữ một tên người dùng duy nhất, cấp chiếc ghế cuối cùng hay lấy một lock: nếu hai client cùng đọc trạng thái cũ “còn trống” từ hai replica khác nhau, cả hai có thể cùng nghĩ mình thắng. Database cần một điểm quyết định chung cho thao tác cạnh tranh đó. Không phải mọi invariant đều cần linearizability; một số ràng buộc như kiểm tra thuộc tính hoặc khóa ngoại có thể được giữ bằng cơ chế transaction khác. Điều cần xác định là invariant nào phụ thuộc vào việc mọi client thấy cùng một cập nhật mới nhất.
 
 Một thao tác atomic write thay giá trị mà không đọc điều kiện cũ; **compare-and-swap (CAS)** chỉ đổi giá trị nếu nó vẫn bằng giá trị mà caller đã quan sát. CAS hữu ích để publish một kết quả tính trước, nhưng nếu giá trị đổi `A → B → A`, CAS chỉ so giá trị sẽ không nhận ra trạng thái trung gian (**ABA problem**). Khi lịch sử thay đổi cũng quan trọng, cần version/tag đi cùng giá trị thay vì chỉ so payload.
 
-RIFL làm rõ các điều kiện để cơ chế retry này đúng: client ID được cấp bằng lease; mỗi request có sequence tăng dần; completion object được lưu bền vững cùng record; và tạo completion object phải atomic với mutation của record. Khi retry tới, server trả kết quả trong completion object thay vì áp dụng mutation lần nữa. Completion object được giữ đến khi client xác nhận sẽ không retry nữa hoặc server xác định client đã crash; khi lease hết hạn, request từ client cũ không được commit và metadata của lease có thể được garbage-collect. Nếu completion object và mutation không atomic, crash ở giữa vẫn có thể tạo trạng thái “effect đã chạy nhưng dedup record chưa có”. RIFL là một thiết kế cho linearizable RPC, không phải bảo đảm tự có của transport.
+RIFL làm rõ các điều kiện để cơ chế retry một RPC vẫn đúng: client ID được cấp bằng lease; mỗi request có sequence tăng dần; completion object được lưu bền vững cùng record; và tạo completion object phải atomic với mutation của record. Khi retry tới, server trả kết quả trong completion object thay vì áp dụng mutation lần nữa. Completion object được giữ đến khi client xác nhận sẽ không retry nữa hoặc server xác định client đã crash; khi lease hết hạn, request từ client cũ không được commit và metadata của lease có thể được garbage-collect. Nếu completion object và mutation không atomic, crash ở giữa vẫn có thể tạo trạng thái “effect đã chạy nhưng dedup record chưa có”. RIFL là một thiết kế cho linearizable RPC, không phải bảo đảm tự có của transport.
+
+## Serializability và linearizability trả lời hai câu hỏi khác nhau
+
+**Serializability** hỏi liệu kết quả của các transaction đồng thời có tương đương với một thứ tự chạy tuần tự nào đó hay không. Nó cho phép transaction nhiều bước và có thể bảo vệ invariant qua nhiều hàng hoặc object. Nhưng thứ tự tuần tự được chọn không nhất thiết phải khớp với thời gian thực.
+
+**Linearizability** hỏi về thứ tự thời gian thực: nếu thao tác A đã trả lời trước khi thao tác B bắt đầu, B không được hành xử như thể A chưa xảy ra. Bản thân linearizability trên các thao tác riêng lẻ cũng không tự gom nhiều thao tác thành một transaction nguyên tử. **Strict serializability** kết hợp cả hai: transaction tương đương với một lịch tuần tự và thứ tự đó tôn trọng việc transaction nào hoàn tất trước transaction nào bắt đầu.
+
+Có thể hình dung một lịch serializable nhưng không strict-serializable như sau: ban đầu `x = 0`; `T1` ghi `x = 1`, commit và trả lời xong; sau đó `T2` bắt đầu nhưng đọc được `0`. Kết quả ấy có thể được giải thích bằng thứ tự tuần tự `T2 → T1`, nên chỉ xét tính serializable thì vẫn có một thứ tự hợp lệ; nhưng nó trái với thời gian thực vì `T1` đã hoàn tất trước khi `T2` bắt đầu. Nếu ứng dụng cần “đã báo thành công thì thao tác sau phải thấy nó”, cần bảo đảm recency như linearizability hoặc strict serializability, không chỉ serializability.
 
 ## Sequential consistency: một thứ tự chung nhưng có thể cũ
 
-Sequential consistency yêu cầu mọi client nhìn thấy cùng một thứ tự toàn cục, đồng thời thứ tự thao tác của từng client được giữ nguyên. Thứ tự toàn cục đó không cần trùng với thời gian thực giữa các client.
+Sequential consistency yêu cầu mọi thao tác phải khớp với cùng một thứ tự toàn cục, đồng thời thứ tự thao tác của từng client được giữ nguyên. Khác linearizability, thứ tự chung đó không phải tôn trọng quan hệ thời gian thực giữa hai client khác nhau.
 
-Ví dụ, A ghi `x = 1`, sau đó B ghi `x = 2`; hai write có thể được quan sát theo thứ tự `2 → 1` nếu chúng chồng lấn hoặc hệ thống không bảo toàn quan hệ thời gian thực. Điều quan trọng là mọi reader phải thống nhất cùng một thứ tự: một client không được quan sát `1 → 2` trong khi client khác quan sát `2 → 1`. So với linearizability, sequential consistency nới yêu cầu đồng bộ thời gian thực, nhưng client vẫn cần cùng một lịch sử thứ tự.
+Ví dụ, A gọi `write(x, 1)` và nhận thành công; sau đó B mới gọi `write(x, 2)`. Sequential consistency vẫn có thể đặt write của B trước write của A trong thứ tự toàn cục, dù điều này không thể xảy ra với linearizability. Điều kiện là thứ tự của mỗi client vẫn được giữ và mọi client quan sát được một lịch sử chung tương thích với thứ tự ấy. Bởi vậy, sequential consistency không đồng nghĩa với “mọi read luôn mới nhất”.
+
+Còn một khác biệt ít thấy hơn: linearizability có thể được ghép từ các object tuyến tính hóa riêng lẻ, nhưng các phần chỉ bảo đảm sequential consistency không phải lúc nào cũng ghép thành một hệ sequentially consistent. Vì vậy, không thể chỉ kiểm tra từng vùng dữ liệu độc lập rồi kết luận toàn bộ hệ có cùng một thứ tự chung.
+
+## Model, protocol và durability là ba lớp cần tách bạch
+
+Consistency model là **đặc tả**: nó nói những lịch sử nào client được phép quan sát. Model không tự nói database dùng leader, quorum, log hay thuật toán consensus nào; đó là chi tiết của **protocol** dùng để thực hiện đặc tả trong một failure model nhất định. Hai database có thể cùng tuyên bố một model nhưng dùng protocol và giới hạn vận hành khác nhau. Ngược lại, tên protocol như “leader” hay “quorum” tự nó chưa chứng minh một model mạnh nào cả.
+
+Có thể thấy ranh giới này qua một vài cách nhân bản. **Single leader** có thể cung cấp read/write linearizable nếu protocol giữ leader hiện tại và bảo đảm lần đọc đã đi sau các write được xác nhận; chỉ route request tới node mang tên leader là chưa đủ nếu trạng thái failover hoặc lease đã cũ. Đọc từ follower bất đồng bộ vẫn có thể trả dữ liệu cũ, còn failover bất cẩn có thể làm mất write đã được xác nhận. **Multi-leader** thường không linearizable vì nhiều node nhận write đồng thời rồi mới xử lý xung đột. **Leaderless quorum** không trở thành linearizable chỉ vì `R + W > N`: cách chọn phiên bản, sửa bản sao, clock và xử lý write cạnh tranh vẫn quan trọng; một thao tác compare-and-swap thường cần consensus. Ngay cả protocol dựa trên consensus cũng phải xác nhận đường đọc đang thấy trạng thái mới nhất; cho đọc trực tiếp từ follower cũ vẫn có thể làm kết quả stale.
+
+**Durability** trả lời câu hỏi khác: sau khi database báo thành công, những loại hỏng hóc nào dữ liệu đó vẫn phải sống sót? Cần biết phạm vi xác nhận là bộ nhớ hay đĩa, một node hay nhiều failure domain, và chuyện gì xảy ra khi failover. Hai thuộc tính này riêng về khái niệm nhưng giao nhau trong lịch sử quan sát: nếu write đã trả thành công, rồi sau failover một read trả về trạng thái cũ hơn write đó, hệ thống vừa làm mất dữ liệu đã xác nhận theo durability contract, vừa vi phạm linearizability nếu cùng failure này nằm trong phạm vi bảo đảm. Vì thế, hãy đọc rõ model, protocol, acknowledgment và failure assumptions thay vì suy ra durability từ chữ `COMMIT`, `quorum` hay `linearizable`.
+
+Cũng cần tách **tính kịp thời (timeliness)** khỏi **tính toàn vẹn (integrity)**. Một replica trả về dữ liệu cũ là vấn đề về tính kịp thời; nếu model cho phép eventual consistency, dữ liệu có thể hội tụ sau khi update được truyền đi. Một index thiếu hàng hoặc một giao dịch làm mất tiền lại là lỗi toàn vẹn: chờ thêm không tự sửa được, cần tìm nguyên nhân và kiểm tra hoặc phục hồi dữ liệu. Eventual consistency cho phép một số lần đọc stale; nó không phải giấy phép làm mất update hay lưu một trạng thái sai. Từ “consistency” vì thế có thể nói về độ mới của dữ liệu hoặc về invariant nghiệp vụ — phải xác định rõ ý nào đang được bảo vệ.
 
 ## Causal consistency: giữ quan hệ nguyên nhân
 
@@ -75,6 +104,8 @@ Một họ guarantee thường đi cùng là **PRAM/FIFO consistency**: các wri
 
 Eventual consistency nói rằng nếu một key ngừng nhận update và các replica tiếp tục trao đổi, chúng cuối cùng sẽ hội tụ theo quy tắc giải quyết xung đột. Từ “cuối cùng” không đưa ra giới hạn thời gian. Client có thể đọc stale value trong một khoảng phụ thuộc tải, mạng, repair và chính sách hệ thống.
 
+Hội tụ chỉ cho biết các replica đi tới cùng trạng thái theo quy tắc của hệ thống; nó không chứng minh trạng thái đó đúng với ý định nghiệp vụ. Nếu một write sai được nhân bản đến mọi nơi, các replica có thể đồng ý với cùng dữ liệu sai. Muốn phân biệt bản sao đang trễ với dữ liệu đã sai, cần so ở cùng log position và kiểm tra invariant hoặc đối chiếu với nguồn chuẩn. Bài [Làm sao biết dữ liệu và các bảo đảm vẫn đúng?](/vi/notes/database/database-correctness-testing-and-audits/) trình bày các phép kiểm tra đó.
+
 Nếu hai replica cùng ghi, “giá trị cuối cùng” cần được định nghĩa. Last-write-wins thường so timestamp, nhưng clock lệch có thể khiến bản ghi hợp lệ bị loại. Vector clock phát hiện concurrent versions nhưng để application merge. Một CRDT định nghĩa cấu trúc dữ liệu có phép merge phù hợp để replica đi tới cùng trạng thái khi nhận cùng tập update.
 
 Strong eventual consistency bổ sung điều kiện hội tụ xác định: khi các update hợp lệ đã lan tới mọi nơi, các replica merge thành cùng một trạng thái hợp lệ. Nó không có nghĩa mọi lần đọc trước khi hội tụ đều nhất quán mạnh.
@@ -95,11 +126,24 @@ Với **G-Set**, mỗi replica chỉ thêm phần tử; merge là hợp hai tậ
 
 CAP xét tình huống network partition: các node không thể trao đổi. Nếu hệ thống tiếp tục trả lời mọi request ở các phía, có thể phải trả dữ liệu stale hoặc nhận update concurrent. Nếu chỉ phía có quorum được phục vụ để bảo toàn linearizability, phía còn lại có thể từ chối hoặc chờ. Đây là lựa chọn khi partition đang xảy ra, không phải công tắc “chọn hai trong ba” lúc thiết kế.
 
-Trong CAP, **consistency** có nghĩa gần với linearizability của thao tác đọc/ghi, không phải consistency trong ACID, nơi ta nói về invariant dữ liệu. **Availability** cũng là một điều kiện hình thức: mỗi request tới node không lỗi phải nhận được phản hồi hợp lệ, chứ không đơn giản là “dịch vụ có uptime cao”. CAP bàn về partition mạng; node crash riêng lẻ là một kiểu lỗi khác. Vì thế, khi thiết kế hệ thống thực tế, cần hỏi rõ lỗi nào đang xảy ra và request nào còn được phép trả lời.
+Figure 11-8 của Newman đặt một service tồn kho ở hai datacenter: mỗi bên có instance và database cục bộ, hai database đồng bộ hai chiều. Khi đường mạng bị partition, một ghi ở DC1 chưa xuất hiện ở DC2. Nếu cả hai phía vẫn đọc và ghi, service còn phục vụ cục bộ nhưng người dùng có thể thấy hai trạng thái khác nhau; nếu thao tác phải dựa trên bản mới nhất, phía thiếu thông tin cần chờ hoặc từ chối. Khi kết nối trở lại, dữ liệu vẫn cần được đồng bộ và xử lý xung đột; hai-way replication không tự tạo một transaction nguyên tử qua cả hai datacenter.
 
-Ngay cả khi không partition, consistency mạnh thường cần coordination và tăng latency. PACELEC diễn đạt thêm rằng khi hệ thống bình thường, ta vẫn có thể đánh đổi latency lấy consistency. Một ứng dụng cần chọn theo invariant: số dư chuyển tiền có thể yêu cầu thứ tự mạnh; lượt xem trang có thể chấp nhận số gần đúng.
+
+**Consistency** trong CAP có nghĩa chính xác là hành vi linearizable của các thao tác đọc/ghi; nó không phải consistency trong ACID, vốn nói về các invariant dữ liệu. **Availability** cũng có nghĩa hình thức: request tới node không lỗi phải nhận được một response. Định nghĩa này không đặt ra giới hạn độ trễ hữu hạn như một SLO thực tế, và cũng không đơn giản đồng nghĩa với “uptime cao”. CAP tập trung vào network partition; nó không tự trả lời mọi câu hỏi về crash/restart, độ trễ hay durability của sản phẩm.
+
+Ngay cả khi mạng đang hoạt động, consistency mạnh trong hệ thống nhân bản thường cần coordination và có thể tăng latency. **PACELC** diễn đạt trade-off rộng hơn: khi có partition (`P`), chọn availability hay consistency; nếu không có partition (`E`), vẫn có thể đánh đổi latency (`L`) lấy consistency (`C`). Đây là cách nhìn trade-off, không phải lời hứa rằng mọi database chỉ thuộc một trong hai nhãn CP hoặc AP.
 
 Harvest và yield giúp nói về chất lượng phản hồi theo mức độ. **Yield** là tỷ lệ request được phục vụ; **harvest** là mức đầy đủ của kết quả. Một tìm kiếm có thể trả 99/100 kết quả khi một shard không liên lạc được, giữ yield cao nhưng harvest thấp hơn. Cách trả lời từng phần chỉ phù hợp nếu ứng dụng nói rõ dữ liệu nào có thể thiếu; không được âm thầm trình bày kết quả một phần như toàn bộ.
+
+“Không phải tất cả hoặc không gì cả” cũng đúng ở ranh giới thao tác. Một endpoint đọc danh mục có thể trả bản cũ trong ngân sách freshness đã công bố, còn thao tác giữ chỗ hàng phải phối hợp hoặc từ chối nếu không xác nhận được tồn kho hiện tại. Cùng một sản phẩm có thể đặt contract khác nhau cho hai thao tác; gắn nhãn AP hoặc CP cho cả service sẽ che mất điều người gọi thật sự được hứa.
+
+Ví dụ của Newman biến câu hỏi đó thành yêu cầu sản phẩm cụ thể: danh mục tồn kho cũ năm phút có thể vẫn dùng được, nhưng số dư ngân hàng cũ năm phút có thể khiến người dùng tiêu nhiều hơn số tiền hiện có. Một dịch vụ điểm thưởng có thể cho phép hiển thị số dư hơi cũ nhưng vẫn phải ngăn thao tác đổi điểm vượt quá số đã xác nhận. CAP cho ta thấy trade-off tồn tại; hậu quả nghiệp vụ quyết định contract cho từng thao tác.
+
+Sách cũng giải thích vì sao đọc nhất quán qua nhiều node có thể đắt: một lượt đọc giao dịch phải phối hợp để các node không đổi record giữa chừng, thường bằng một cơ chế khóa hoặc coordination tương đương. Lượt đọc phải chờ mạng; nếu partition xảy ra khi một node còn giữ khóa, phục hồi và giải phóng khóa an toàn trở nên khó, còn công việc khác có thể bị chặn. Đây là chi phí của protocol mạnh, không phải lý do để tự viết một distributed lock; hãy dùng database hoặc coordination service có bảo đảm đã hiểu rõ.
+
+
+
+Consistency của database cũng không bảo đảm trạng thái ngoài đời đúng với dữ liệu. Nếu một món hàng bị hỏng nhưng sự kiện đó chưa được ghi vào hệ thống, database có thể nhất quán hoàn hảo về một con số đã sai. Cần kiểm kê, ghi nhận điều chỉnh và đối soát để đưa sự thật vật lý trở lại mô hình; replication hay consensus không thể tự quan sát kho hàng.
 
 ## Tunable consistency và quorum
 
@@ -135,7 +179,7 @@ Trước khi chọn, viết một lịch sử nhỏ: client nào ghi gì, reques
 
 ## State consistency còn bao gồm schema và membership
 
-Replica dữ liệu có thể hỗ trợ eventual consistency nhưng hệ thống vẫn hỏng nếu các node diễn giải dữ liệu theo metadata khác nhau. Chương 8 kể hai ví dụ từ Cassandra: thay đổi schema lan tới các server ở thời điểm khác nhau, khiến một server encode còn server khác decode theo schema khác; hoặc các node có ring view khác nhau nên gửi key tới sai owner hay kết luận nhầm rằng record không tồn tại. Đây là ví dụ theo phiên bản và bối cảnh của sách; điều cần giữ lại là **dữ liệu và metadata định tuyến/diễn giải dữ liệu đều có consistency contract riêng**.
+Replica dữ liệu có thể hỗ trợ eventual consistency nhưng hệ thống vẫn hỏng nếu các node diễn giải dữ liệu theo metadata khác nhau. Chương 8 của *Database Internals* kể hai ví dụ Cassandra: thay đổi schema lan tới các server ở thời điểm khác nhau, khiến một server encode còn server khác decode theo schema khác; hoặc các node có ring view khác nhau nên gửi key tới sai owner hay kết luận nhầm rằng record không tồn tại. Đây là ví dụ theo phiên bản và bối cảnh của sách; điều cần giữ lại là **dữ liệu và metadata định tuyến/diễn giải dữ liệu đều có consistency contract riêng**.
 
 Một cụm không thể chỉ hỏi “replica đã hội tụ chưa?”. Cần hỏi thêm: mọi node đang dùng schema version nào; membership hoặc ownership epoch nào đang có hiệu lực; query có thể đi qua node chưa áp dụng cấu hình mới không; và lúc rollout một schema thay đổi, node cũ có còn đọc được encoding mới không? Version hóa metadata, kiểm tra schema agreement trước thao tác nhạy cảm và chuyển membership theo epoch là các cách làm rõ ranh giới tương thích. Chúng không thay thế protocol phát tán và xác nhận cấu hình của database.
 
@@ -147,4 +191,4 @@ Một cụm không thể chỉ hỏi “replica đã hội tụ chưa?”. Cần
 
 **`R + W > N` đảm bảo mọi hệ dùng quorum đều linearizable?** Không. Nó chỉ cho thấy overlap trong mô hình đơn giản; protocol, versioning, concurrent writes và failover quyết định bảo đảm thực tế.
 
-*Database Internals*, chương 11. Bài này đi từ semantics của register qua linearizability, sequential/causal/session/eventual models đến CAP, harvest/yield, tunable quorum, witness và strong eventual consistency.
+*Database Internals*, chương 8 và 11; *Designing Data-Intensive Applications*, ấn bản 2, chương 10; Sam Newman, *Building Microservices*, chương 11, PDF pp.252–256: Figure 11-8 về inventory hai datacenter, stale read khi partition, CAP chỉ đặt trade-off dưới partition, lựa chọn theo từng thao tác, chi phí phối hợp/khóa của consistent read, ví dụ catalog năm phút so với số dư ngân hàng và sự khác biệt giữa state lưu trong database với tồn kho vật lý. Định nghĩa hình thức về CAP được đối chiếu với Gilbert và Lynch, [“Brewer’s Conjecture and the Feasibility of Consistent, Available, Partition-Tolerant Web Services”](https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf). Bài này đi từ semantics của register và consistency models đến serializability, CAP, quorum, witness và CRDT.

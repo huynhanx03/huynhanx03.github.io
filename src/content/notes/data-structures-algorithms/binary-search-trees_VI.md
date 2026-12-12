@@ -9,7 +9,7 @@ seriesOrder: 16
 tags: ["bst", "search-tree", "deletion", "invariant"]
 description: "Bất biến BST, ba trường hợp xóa và tác động của chiều cao lên mọi thao tác."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Một cây nhị phân chưa tự cho phép tìm kiếm nhanh. Để so một khóa với gốc rồi bỏ cả cây con, ta cần một quy tắc đúng với **mọi hậu duệ**: khóa bên trái nhỏ hơn khóa gốc, bên phải lớn hơn. Đó là bất biến của binary search tree, BST.
@@ -51,6 +51,64 @@ Chèn 1,2,3,4 theo thứ tự vào BST thường tạo dây nghiêng phải; h=n
 Duyệt cây trái, node, cây phải. Theo quy nạp, hai cây con đã được inorder theo thứ tự tăng. Mọi khóa trái nhỏ hơn node, mọi khóa phải lớn hơn node, nên nối ba phần cho dãy tăng toàn cục. Duyệt hết O(n), dù một thao tác tìm chỉ đi O(h) node.
 
 Minimum đi trái đến hết, maximum đi phải đến hết. Successor của node có cây phải là minimum của cây phải. Nếu không có cây phải, cần tổ tiên gần nhất mà node nằm trong nhánh trái của tổ tiên đó; có thể giữ ứng viên trên đường tìm từ gốc. Predecessor đối xứng. Các cách này O(h), không nhất thiết phải inorder toàn cây để lấy một khóa kế tiếp.
+
+Hãy dùng các hàng xóm này để xếp lịch hạ cánh. Giả sử các giờ đã đặt là `{41, 46, 49, 56}` phút và quy tắc từ chối giờ mới nếu nó cách một lịch cũ **ít hơn** `k=3` phút. Khi thử `t=44`, successor là 46, chỉ cách 2 phút nên phải từ chối. Với `t=53`, predecessor 49 cách 4 phút, successor 56 cách đúng 3 phút; không có giờ nào khác gần hơn, nên được nhận. Chỉ cần kiểm tra hai hàng xóm vì mọi khóa khác nằm xa hơn theo thứ tự.
+
+Đây cũng là lý do chọn cấu trúc theo cả nhóm thao tác, không chỉ theo một thao tác:
+
+| Cấu trúc | Tìm hai giờ kề | Thêm một giờ |
+| --- | --- | --- |
+| Mảng đã sắp xếp | O(log n) bằng tìm kiếm nhị phân | O(n) do phải dời phần tử |
+| Min-heap | O(n) để tìm giờ gần nhất | O(log n) |
+| Hash set | O(n) vì chỉ kiểm tra bằng nhau, không tìm hàng xóm | O(1) kỳ vọng |
+| BST thường | O(h) | O(h) |
+
+Nếu thời gian chỉ là số nguyên trong một miền nhỏ, có thể đánh chỉ số trực tiếp theo phút. Cách đó không hợp với độ chính xác tùy ý hoặc miền thời gian quá lớn. BST hỗ trợ tìm hàng xóm và chèn trên cùng đường đi, nhưng chỉ cây có `h=O(log n)` mới cho chi phí logarithmic.
+
+## Lưu kích thước cây con để đếm theo hạng
+
+Đôi khi ta cần biết có bao nhiêu khóa không vượt quá một mốc `t`, chứ không chỉ hỏi `t` có tồn tại hay không. Duyệt inorder rồi đếm sẽ tốn O(n). Ta có thể lưu thêm kích thước cây con ở mỗi node:
+
+```text
+49 (6)
+├── 46 (2)
+│   └── 43 (1)
+└── 79 (3)
+    ├── 64 (1)
+    └── 83 (1)
+```
+
+Số trong ngoặc là số node của cả cây con tại node đó. Quy ước `size(nil)=0`; với node `v`, `size(v)=1+size(v.Left)+size(v.Right)`. Đây là một phần thông tin bổ sung (*augmentation*): thứ tự BST vẫn do các khóa quyết định, còn kích thước cây con giúp trả lời câu hỏi về vị trí.
+
+Thêm field `SubtreeSize int` vào `TreeNode` từ bài trước; node lá bắt đầu với kích thước 1. Với khóa phân biệt như giả định của bài, `RankLE` đếm các khóa `≤ key`. Mỗi lần đi sang phải, toàn bộ cây con trái và node hiện tại chắc chắn không lớn hơn `key`, nên có thể cộng chúng ngay:
+
+```go
+func subtreeSize(node *TreeNode) int {
+    if node == nil {
+        return 0
+    }
+    return node.SubtreeSize
+}
+
+func RankLE(root *TreeNode, key int) int {
+    rank := 0
+    for root != nil {
+        if key < root.Value {
+            root = root.Left
+        } else {
+            rank += subtreeSize(root.Left) + 1
+            root = root.Right
+        }
+    }
+    return rank
+}
+```
+
+Với `RankLE(root, 79)`, tại 49 ta cộng `size(46)+1=2+1=3` rồi đi phải; tại 79 ta cộng `size(64)+1=1+1=2` rồi đi phải tới nil. Kết quả là 5: dãy inorder là `43, 46, 49, 64, 79, 83`, trong đó đúng năm khóa không vượt quá 79.
+
+Khi thêm node, kích thước tăng trên đường từ gốc tới node mới. Khi xóa, cần tính lại các node trên đường bị ảnh hưởng từ dưới lên; với node có hai con, đường từ vị trí cũ của successor đi lên cũng phải được cập nhật. Nếu quên một node, các truy vấn hạng phía trên nó có thể trả kết quả sai dù thứ tự BST vẫn đúng. Truy vấn `RankLE` tốn O(h), bộ nhớ phụ O(1); mỗi node lưu thêm một số nguyên, còn cây thường vẫn có thể cao n−1. Kích thước cây con không tự cân bằng cây.
+
+**Nguồn đọc thêm:** [MIT 6.006 Fall 2011, Lecture 5](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/d9c745bbfb610e9e53f6aef4261f3805_MIT6_006F11_lec05.pdf), trang 6–7: truy vấn `Rank` và cách bổ sung kích thước cây con.
 
 ## Xóa lá hoặc node một con chỉ đổi đường vào
 

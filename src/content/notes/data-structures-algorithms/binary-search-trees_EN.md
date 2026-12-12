@@ -9,7 +9,7 @@ seriesOrder: 16
 tags: ["bst", "search-tree", "deletion", "invariant"]
 description: "Follow the global BST invariant, height-dependent costs, and the three deletion cases."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A binary tree alone does not enable fast search. Comparing a key with the root can eliminate a whole subtree only under a rule covering **all descendants**: every left key is smaller, every right key larger. That is the binary search tree, or BST, invariant.
@@ -51,6 +51,64 @@ Inserting 1,2,3,4 in order creates a right chain in an ordinary BST; h=n−1 and
 Visit left subtree, node, right subtree. By induction, each subtree's inorder is increasing. All left keys are below the node and all right keys above it, so concatenation is increasing globally. Full traversal costs O(n), unlike an O(h) search path.
 
 Minimum follows left links; maximum follows right. A node's successor, when a right subtree exists, is its minimum. Otherwise use the nearest ancestor for which the node lies in the ancestor's left branch, tracked as a candidate while searching from root. Predecessor is symmetric. Each takes O(h), without traversing the entire tree.
+
+Use these neighbors to schedule landings. Suppose reserved times are `{41, 46, 49, 56}` minutes, and a new time is rejected if it is **less than** `k=3` minutes from an existing one. For `t=44`, the successor is 46, only two minutes away, so reject it. For `t=53`, the predecessor 49 is four minutes away and the successor 56 is exactly three minutes away; no other reservation can be closer, so accept it. Only the two neighbors need checking because all other keys lie farther away in the ordering.
+
+This is why we choose a structure for the whole group of operations rather than for just one:
+
+| Structure | Find the two neighboring times | Insert a time |
+| --- | --- | --- |
+| Sorted array | O(log n) by binary search | O(n) to shift elements |
+| Min-heap | O(n) to find the nearest time | O(log n) |
+| Hash set | O(n): equality lookup does not find neighbors | O(1) expected |
+| Ordinary BST | O(h) | O(h) |
+
+If times are integer minutes in a small domain, a directly indexed array may work. It is a poor fit for arbitrary precision or a very large time range. A BST supports neighbor lookup and insertion along one search path, but only a tree with `h=O(log n)` gives logarithmic costs.
+
+## Store subtree sizes to count by rank
+
+Sometimes we need to know how many keys are at most a threshold `t`, not merely whether `t` exists. An inorder traversal followed by counting costs O(n). Instead, store each node's subtree size:
+
+```text
+49 (6)
+├── 46 (2)
+│   └── 43 (1)
+└── 79 (3)
+    ├── 64 (1)
+    └── 83 (1)
+```
+
+The number in parentheses counts all nodes in that rooted subtree. Define `size(nil)=0`; for node `v`, `size(v)=1+size(v.Left)+size(v.Right)`. This is an augmentation: keys still determine BST ordering, while subtree sizes help answer questions about position.
+
+Add a `SubtreeSize int` field to `TreeNode` from the previous article; a leaf starts with size 1. Under the article's distinct-key assumption, `RankLE` counts keys `≤ key`. Whenever it moves right, the entire left subtree and the current node are known to be no greater than `key`, so they can be added immediately:
+
+```go
+func subtreeSize(node *TreeNode) int {
+    if node == nil {
+        return 0
+    }
+    return node.SubtreeSize
+}
+
+func RankLE(root *TreeNode, key int) int {
+    rank := 0
+    for root != nil {
+        if key < root.Value {
+            root = root.Left
+        } else {
+            rank += subtreeSize(root.Left) + 1
+            root = root.Right
+        }
+    }
+    return rank
+}
+```
+
+For `RankLE(root, 79)`, at 49 we add `size(46)+1=2+1=3` and move right. At 79 we add `size(64)+1=1+1=2` and move right to nil. The result is 5: the inorder sequence is `43, 46, 49, 64, 79, 83`, and exactly five keys are at most 79.
+
+Insertion increases the sizes along the path from the root to the new node. Deletion must recompute affected nodes bottom-up; when deleting a node with two children, the path from the successor's former position must also be updated. If one size is stale, rank queries above it can be wrong even though BST ordering is still valid. `RankLE` takes O(h) time and O(1) auxiliary space. Each node stores one additional integer, and an ordinary BST may still reach height n−1. Subtree sizes do not balance the tree.
+
+**Further reading:** [MIT 6.006 Fall 2011, Lecture 5](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-fall-2011/d9c745bbfb610e9e53f6aef4261f3805_MIT6_006F11_lec05.pdf), pages 6–7: the `Rank` query and subtree-size augmentation.
 
 ## A leaf or one-child deletion redirects access
 

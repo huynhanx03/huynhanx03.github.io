@@ -3,7 +3,7 @@ title: "Cấp phát file, extent và locality"
 category: "Operating System"
 tags: ["operating-system", "filesystem", "storage"]
 description: "So sánh block allocation, extent và locality; hiểu fragment, metadata overhead và vì sao bố trí dữ liệu ảnh hưởng I/O."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/filesystem-extents-allocation-locality"
 ---
 
@@ -12,6 +12,17 @@ Filesystem biến file có độ dài thay đổi thành các block trên thiế
 ## Cấp phát theo block và extent
 
 Ánh xạ từng block trực tiếp dễ biểu diễn nhưng file lớn cần nhiều entry. Extent mô tả một dải block liên tiếp bằng điểm bắt đầu và độ dài, giảm metadata khi file được cấp thành vùng liền nhau. Cây hoặc cấu trúc chỉ mục có thể giữ nhiều extent cho file bị phân mảnh.
+
+Các cách ánh xạ đánh đổi giữa chi phí metadata và khả năng tìm block:
+
+| Cách ánh xạ | Điểm mạnh | Chi phí hoặc giới hạn |
+| --- | --- | --- |
+| Direct/indirect pointer | File nhỏ tra trực tiếp; muốn đọc ngẫu nhiên có thể tính cấp chỉ mục cần đi qua | File lớn cần nhiều pointer và có thể phải đọc thêm indirect block |
+| Linked allocation | Nối thêm block dễ; đọc tuần tự theo chuỗi tự nhiên | Muốn nhảy tới block thứ `n` phải lần qua các block trước; pointer chiếm chỗ trong block |
+| FAT | Đưa liên kết block vào một bảng có thể giữ trong RAM, nên lần chuỗi không cần đọc từng block dữ liệu để lấy next pointer | Bảng tăng theo dung lượng filesystem và cần bộ nhớ/cache; cách tổ chức này khác mô hình inode |
+| Extent | Mô tả nhiều block liên tục bằng một record, hiệu quả với file lớn và tuần tự | File phân mảnh cần nhiều record extent và cấu trúc index sâu hơn |
+
+Một cuộc đo lường filesystem được sách dẫn lại cho thấy hai phân bố cùng tồn tại: phần lớn file có kích thước rất nhỏ (mode khoảng 2 KiB), còn kích thước trung bình khoảng 200 KiB; dù vậy, phần lớn byte nằm trong số ít file lớn hơn. Trung bình mỗi filesystem có khoảng 100 nghìn file, filesystem được dùng khoảng một nửa dung lượng, và đa số directory có không quá 20 entry. Đây là dữ liệu của một nghiên cứu được công bố năm 2007, không phải con số đại diện cho mọi hệ thống ngày nay. Nó giúp giải thích vì sao thiết kế thường tối ưu đường đi ít metadata cho file nhỏ, đồng thời cần extent để biểu diễn file lớn thành các vùng liên tục.
 
 Một file có thể rỗng ở một số vùng (sparse file): logical offset tồn tại nhưng chưa có block dữ liệu tương ứng. Đọc vùng đó trả về byte zero theo semantics filesystem mà không cần lưu các zero bytes. `du` và `stat` vì vậy có thể cho kích thước logic và dung lượng chiếm chỗ khác nhau.
 

@@ -9,7 +9,7 @@ seriesOrder: 10
 tags: ["sorting", "selection-sort", "insertion-sort", "bubble-sort", "go"]
 description: "Three quadratic algorithms and what they teach about invariants, swaps, and stability."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 For `[4,1,3,1]`, we can put the minimum first, insert each element into a sorted prefix, or move the maximum rightward through neighboring pairs. Selection, insertion, and bubble sort all produce increasing order but maintain different invariants. Following a small input explains correctness and why equal O(n²) bounds need not mean equal write costs.
@@ -80,10 +80,16 @@ The early-stop version is best-case Θ(n), worst-case Θ(n²). Always executing 
 | Insertion with `>` | Θ(n) | Θ(n²) | yes | adapts to few misplaced elements |
 | Bubble with early stop | Θ(n) | Θ(n²) | yes | finalizes one maximum per pass |
 
-All three use O(1) auxiliary memory and handle empty/single-element inputs without modification rounds. For larger data, consider O(n log n) methods or Go libraries. Random, descending, nearly sorted, and duplicate-heavy inputs affect algorithms differently; one Big-O label cannot identify the fastest in every setting.
+All three use O(1) auxiliary memory and handle empty/single-element inputs without modification rounds. For ordinary Go code, use `slices.Sort` for naturally ordered types; for custom types, use `slices.SortFunc`, or `slices.SortStableFunc` when equal keys must retain their original order. `SortFunc` does not guarantee stability. The three algorithms here mainly teach invariants and cost; for large inputs, choose an appropriate library sort instead of defaulting to them. Random, descending, nearly sorted, and duplicate-heavy inputs affect algorithms differently; one Big-O label cannot identify the fastest in every setting.
 
 ## Check yourself
 
 **1.** How many comparisons does selection make for n=5? **2.** Why does insertion sort not need to swap on every step? **3.** Can numeric output alone prove stability for duplicates?
 
 **Explanations:** 4+3+2+1=10 even on increasing input. Insertion saves key and shifts larger elements to create one gap; repeated swaps are unnecessary to preserve key. Plain numbers hide equal-key identities; use labels or payloads to inspect relative order. Trace `[4,1,3,1]` against the rounds above, then verify selection's counterexample `[2A,2B,1C]`.
+
+## Further reading
+
+- [MIT 6.006, Recitation 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_r03/): selection/insertion invariants, comparison counts, swaps, in-place behavior, and stability.
+- [MIT 6.006, Lecture 3: Sorting](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec3/): correctness arguments and recursive analyses for selection/insertion sort.
+- Go's current [`slices.Sort`](https://pkg.go.dev/slices#Sort), [`slices.SortFunc`](https://pkg.go.dev/slices#SortFunc), and [`slices.SortStableFunc`](https://pkg.go.dev/slices#SortStableFunc) APIs for natural ordering, custom comparators, and stable custom ordering.

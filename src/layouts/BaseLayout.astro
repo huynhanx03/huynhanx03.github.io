@@ -35,6 +35,14 @@ const {
   noindex = false,
   structuredData,
 } = Astro.props;
+const readEnvBoolean = (value: string | undefined, fallback = true) => {
+  if (value === undefined || value.trim() === '') return fallback;
+  return !['false', '0', 'off'].includes(value.trim().toLowerCase());
+};
+// Browser preferences override these build-time defaults.
+const siteMenuDefaultVisible = readEnvBoolean(import.meta.env.PUBLIC_SITE_MENU_DEFAULT_VISIBLE);
+const settingsLinkDefaultVisible = readEnvBoolean(import.meta.env.PUBLIC_SETTINGS_LINK_DEFAULT_VISIBLE);
+const noteCommentsDefaultVisible = readEnvBoolean(import.meta.env.PUBLIC_NOTE_COMMENTS_DEFAULT_VISIBLE);
 const absoluteImage = image.startsWith('http') ? image : absoluteSiteUrl(image, Astro.site ?? Astro.url);
 const otherLocale = locale === 'en' ? 'vi' : 'en';
 const languageAlternates = { ...alternateUrls, ...(alternateUrl ? { [otherLocale]: alternateUrl } : {}), [locale]: canonicalUrl } as Partial<Record<Locale, string>>;
@@ -47,7 +55,14 @@ const hasAlternateLocale = Boolean(languageAlternates[otherLocale]);
 const jsonLd = structuredData ? (Array.isArray(structuredData) ? structuredData : [structuredData]).map((schema) => ({ '@context': 'https://schema.org', ...schema })) : [];
 ---
 <!doctype html>
-<html lang={locale} dir="ltr" data-theme="dark">
+<html
+  lang={locale}
+  dir="ltr"
+  data-theme="dark"
+  data-site-menu-default={siteMenuDefaultVisible ? 'visible' : 'hidden'}
+  data-settings-link-default={settingsLinkDefaultVisible ? 'visible' : 'hidden'}
+  data-note-comments-default={noteCommentsDefaultVisible ? 'visible' : 'hidden'}
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
@@ -94,9 +109,33 @@ const jsonLd = structuredData ? (Array.isArray(structuredData) ? structuredData 
         ? stored
         : prefersLight ? 'light' : 'dark';
     </script>
+    <script is:inline>
+      const resolveSitePreference = (key, defaultAttribute) => {
+        let stored;
+        try {
+          stored = localStorage.getItem(key);
+        } catch {}
+        if (stored === 'true') return true;
+        if (stored === 'false') return false;
+        return document.documentElement.dataset[defaultAttribute] !== 'hidden';
+      };
+      const siteRoot = document.documentElement;
+      siteRoot.dataset.siteMenu = resolveSitePreference('portfolio-show-site-menu', 'siteMenuDefault') ? 'visible' : 'hidden';
+      siteRoot.dataset.settingsLink = resolveSitePreference('portfolio-show-settings-link', 'settingsLinkDefault') ? 'visible' : 'hidden';
+      siteRoot.dataset.noteComments = resolveSitePreference('portfolio-show-note-comments', 'noteCommentsDefault') ? 'visible' : 'hidden';
+    </script>
   </head>
   <body>
     <slot />
+    <button
+      type="button"
+      class="site-menu-restore"
+      data-site-menu-restore
+      aria-label={locale === 'vi' ? 'Hiện thanh menu trên cùng' : 'Show top menu'}
+      title={locale === 'vi' ? 'Hiện thanh menu trên cùng' : 'Show top menu'}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+    </button>
     <script is:inline>
       document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
         button.setAttribute('aria-pressed', String(document.documentElement.dataset.theme === 'light'));
@@ -108,6 +147,12 @@ const jsonLd = structuredData ? (Array.isArray(structuredData) ? structuredData 
           } catch {}
           button.setAttribute('aria-pressed', String(next === 'light'));
         });
+      });
+      document.querySelector('[data-site-menu-restore]')?.addEventListener('click', () => {
+        document.documentElement.dataset.siteMenu = 'visible';
+        try {
+          localStorage.setItem('portfolio-show-site-menu', 'true');
+        } catch {}
       });
     </script>
     {goatCounterCode && <script is:inline async data-goatcounter={`https://${goatCounterCode}.goatcounter.com/count`} src="https://gc.zgo.at/count.js"></script>}

@@ -2,34 +2,60 @@
 title: "Concurrent Execution and Shared State in Distributed Systems"
 category: "Database"
 description: "See how interleavings change outcomes, then connect concurrency on one machine to state shared over a network."
-updated: 2026-10-17
+updated: 2026-10-27
 translationKey: "database/distributed-execution-and-shared-state"
 ---
 
-A sequential program has a fairly readable execution history: read a value, compute, write the result. When two threads update the same variable, each operation can be correct on its own while the final result depends on how their steps interleave. The same problem appears in distributed databases, where each node has local state and exchanges changes through messages.
+A sequential program has a fairly readable execution history: read a value, compute, write the result. Imagine a counter at 0 and two requests calling `increment()`. If each request reads the value, adds 1, and writes it back, both can write 1. Neither addition is wrong; the question is whether those steps are supposed to form one atomic operation.
 
-In a distributed model, a **participant** (also called a process, node, or replica) keeps local state. Participants exchange messages over links; each process may use a physical or logical clock. A distributed algorithm specifies roles, states, transitions, messages, timing/link assumptions, and the failures it tolerates. These details are part of the algorithm, not implementation trivia that can be omitted.
+The problem starts with how multiple threads or processes observe and change state. On one machine, they may share memory; over a network, each process has local state and sends messages to another process. A central database can store shared state, but each call still crosses a network and still needs a rule for concurrent operations.
 
-Scale up by adding CPU, RAM, or storage to one machine; scale out by spreading work across machines. Scale-out can increase capacity and availability, but introduces communication, coordination, and partial failures that a single machine does not have in the same form. Many modern databases are clusters because of those limits, so “running on multiple nodes” always needs an explicit model of state and failure.
+Scale up by adding CPU, RAM, or storage to one machine; scale out by splitting data or work across machines. Multiple machines can increase capacity, and redundant copies can help a system keep serving requests when one machine fails if a protocol synchronizes them and transfers roles safely. Adding nodes alone does not guarantee availability: the network may split the cluster, replicas may disagree, and one node may not know whether another is dead or merely slow.
 
-## Components and assumptions of a distributed algorithm
+## Components and schedules
 
-## One addition can be overwritten
+| Component | Meaning in a database example |
+| --- | --- |
+| **Process** | A program or process that handles requests. Each process has local state and only knows what it has observed. |
+| **Message** | A request, response, or change record sent between a client, server, and replica. |
+| **State** | The value operations want to read or update, such as a counter row. |
+| **Schedule** | The order in which steps from multiple processes are interleaved. Each process’s local order is preserved; the order across processes may vary without synchronization. |
 
-Suppose `x = 1`. Thread A wants to add 2; thread B wants to multiply by 2. If each operation consists of three separate steps—read `x`, compute a result, write `x`—we can get this history:
+A participant is a general name for a process taking part in an algorithm. A replica is one particular kind of process that holds a copy of the data; the terms are not synonyms. When analyzing an algorithm, identify which process owns authoritative data, which messages cross the network, and which state each step may change.
 
-| Step | Thread A: add 2 | Thread B: multiply by 2 | Written value |
+A schedule lists which step happens before another; it does not prove that the history is correct. An operation history records the operations that were invoked, the results they returned, and the state changes that were observed. Here, a register is an abstract variable that can be read or updated; it is not a CPU register. We need a contract for the operation, then we can check whether a schedule preserves that contract and the business invariants.
+
+## Two increments read the same old value
+
+Suppose the counter is 0. Requests A and B both run a naïve implementation with three steps: read, compute the value plus 1, then write; each function returns the value it just wrote. Their steps can interleave like this:
+
+| Step | Request A | Request B | Counter |
 | --- | --- | --- | --- |
-| 1 | Read `x = 1` |  |  |
-| 2 |  | Read `x = 1` |  |
-| 3 | Compute `1 + 2 = 3` |  |  |
-| 4 |  | Compute `1 × 2 = 2` |  |
-| 5 | Write `3` |  | 3 |
-| 6 |  | Write `2` | 2 |
+| 1 | Read 0 |  | 0 |
+| 2 |  | Read 0 | 0 |
+| 3 | Compute 0 + 1 = 1 |  | 0 |
+| 4 |  | Compute 0 + 1 = 1 | 0 |
+| 5 | Write 1 |  | 1 |
+| 6 |  | Write 1 | 1 |
 
-The final result is 2: the addition is overwritten. If B reads and writes before A starts, the result is 4. If A runs first, the result is 6. Another interleaving can produce 3. The same input can therefore produce several outcomes even though both threads finish; “both operations completed” does not establish correctness.
+The counter ends at 1 even though both requests completed. B never sees the value 1 that A wrote; it writes a result computed from its old read. This is a lost update. A sequential schedule with A before B produces 0 → 1 → 2; B before A also ends at 2. A result of 1 appears because the read–modify–write steps overlapped.
 
-This is also a useful way to understand a database lost update. Two transactions read the same version, compute from stale data, and overwrite one another. A lock, atomic operation, optimistic validation, or suitable isolation level can rule out histories that should not be allowed.
+At the application-call level, we only see two overlapping increment() operations, both returning 1. If the contract says each increment is atomic, no valid sequential order explains that result: the second operation must observe 1 and move the counter to 2. The history cannot be explained as a correct execution of the contract. The observed call history is:
+
+| Time | Event in the register history | Counter |
+| --- | --- | --- |
+| 1 | A invokes increment() | 0 |
+| 2 | B invokes increment() | 0 |
+| 3 | A returns 1 | 1 |
+| 4 | B returns 1 | 1 |
+
+The calls overlap, so a linearized history may place A before B or B before A. A→B must return A=1, B=2; B→A must return B=1, A=2. Neither order produces the two observed results of 1.
+
+An operation-order model specifies which histories are permitted. Under linearizability, each operation is treated as taking effect at a point between its call and response; when two operations overlap, either order may be chosen. If A has returned before B starts, real-time order requires A to come first. This connects internal schedule steps to the calls and results a client observes.
+
+Atomicity here means an operation appears as one indivisible step to competing operations. It does not mean a line of code automatically becomes atomic because it runs on one thread, and it does not necessarily mean one CPU instruction. In a relational database, `UPDATE counters SET value = value + 1 WHERE id = 1` performs the increment inside one engine statement. In PostgreSQL 18 at Read Committed, an updater waits if another transaction is changing the same row; it then applies the operation to the new row version if the row still matches the `WHERE` condition. This behavior concerns the updated row; it does not by itself preserve invariants spanning multiple rows. By contrast, `SELECT value`, incrementing in the application, then `UPDATE value = previously_computed_result` are multiple operations; without transaction protection or validation, they can still lose an update.
+
+A race condition describes an outcome that depends on execution order. In programming, a data race often means conflicting memory accesses without synchronization; that is a narrower concept. Concurrency is not automatically wrong: the problem occurs when an allowed schedule violates an invariant, such as the total number of increments no longer matching the number of completed requests. A lock, atomic read-modify-write, version check, or transaction can rule out some schedules; the right choice depends on the invariant and the required guarantee.
 
 ## Concurrent does not necessarily mean parallel
 
@@ -37,34 +63,53 @@ Two tasks are **concurrent** when their execution intervals overlap: one has sta
 
 Two tasks are **parallel** when their steps actually run simultaneously on multiple cores or processors. Parallel execution implies concurrency, but concurrency does not require parallelism. This distinction helps separate ordering bugs from the speed benefit of using multiple cores.
 
-## A consistency model limits the histories clients may observe
+## A consistency model limits which histories are permitted
 
-A consistency model describes the operation order clients can observe. It is a behavioral contract, not merely the name of an algorithm.
+In this note, a consistency model describes the operation order clients are allowed to observe. It is a behavioral contract for histories; do not confuse it with consistency in ACID, which concerns whether transactions preserve database business invariants.
 
-- With **linearizability**, each operation can be treated as if it happened at one point between its call and response, while preserving real-time order for operations that do not overlap.
-- With **sequential consistency**, everyone observes one shared sequential order that preserves each client's operation order, but that order need not match global real time.
-- Under weaker models, some updates may arrive later or replicas may temporarily differ; the system needs merge or repair rules, or limits on which operations are allowed.
+- **Linearizability** requires a history to be explainable by a valid sequential order that falls within each operation’s call–response interval and preserves real-time order between non-overlapping operations.
+- **Sequential consistency** requires one shared sequential order that preserves each client’s operation order, but need not preserve real-time order between clients.
+- Other models may allow a read to see an older version or replicas to differ temporarily. State exactly which guarantees still hold, which node may return which value, and how the system detects or resolves differences.
 
-Consider two transactions booking the final seat: if both can read “one seat remains” before either writes, the outcome may violate the invariant. We must identify the invariant, then choose a lock, constraint, transaction isolation level, or coordination protocol strong enough to preserve it. Adding replicas does not resolve the conflict by itself; multiple copies may accept concurrent writes.
+A model’s name is not enough to conclude that every operation is safe. First write down the invariant to preserve—for example, that bookings never exceed capacity—and list the histories the application accepts. Then choose a constraint, lock, isolation level, or coordination protocol that can rule out unsafe histories.
 
 ## A central database is still reached over a network
 
-Putting state in one shared database does not turn it into instantaneous shared memory. Each process still sends a request and waits for a queue, network, and server processing. When no response arrives, the caller cannot tell whether the database is slow, overloaded, crashed, or whether only the response was lost. A timeout is a decision based on a threshold, not a direct observation of the node's state.
+Putting state in one shared database does not turn it into instantaneous shared memory. A client sends a request over the network; the request may wait in a queue, the server needs time to process it, and the response has to travel back. This path takes longer than local memory access and has more places where it can slow down or fail.
 
-So a remote API needs to expose details that affect how it is called: deadlines, retryability, idempotency, required consistency, and error status. A local iterator and a remote query may look alike in code, but their costs and failure behavior differ. Hiding that difference can lead a caller to put a remote call in a large loop, retry a non-idempotent command, or assume a later read must see a recent write.
+Follow one counter-increment request:
 
-## From a race condition to a distributed history
+| Step | Client | Database |
+| --- | --- | --- |
+| 1 | Sends the increment request | Has not received it yet |
+| 2 | Waits for a response | Receives the request and commits the new value |
+| 3 | Still waiting | Sends a response, but it is lost on the way back |
+| 4 | Times out; cannot tell whether the operation committed | Counter has already increased |
 
-On one machine, we often control ordering with a mutex, atomic instruction, or transaction. Across nodes, there is no shared memory through which everyone sees an update at the same instant; messages may be delayed, lost, or reordered. Versions, sequence numbers, quorums, consensus, and conflict resolution define who sees what and when.
+A timeout only says that the client has not received a response within the time it waited. It does not tell the client whether the request never arrived, the server is still processing, the server committed, or only the response was lost. If the client blindly retries a normal increment, the counter may increase twice. An idempotent operation has the same state effect when it is repeated; a counter increment does not. An idempotency key prevents duplicate requests only if the database records the key and the operation result atomically with the data change, and retains that record long enough to cover possible retries. A later note goes deeper into transaction retries.
 
-When reading a database design, ask three questions: what state is shared; which operations may overlap; and which histories are allowed to be observed? Without the last answer, we cannot judge correctness merely because each node completed its work.
+A single server that is authoritative for state can route writes through one coordination point, but it does not remove network uncertainty and it is also a failure point. Redundant replicas help only when the system has rules for synchronization, role selection, and writes with unknown outcomes. A remote API therefore needs to expose its deadline, retry policy, idempotency, and required consistency level. A local iterator and a remote query may look alike in code, but their latency, serialization cost, and failure behavior differ.
+
+## Which assumptions determine whether a solution is correct?
+
+There is no distributed algorithm that is correct in every environment. When reading a design, check the assumptions it relies on:
+
+- **Timing:** an asynchronous system has no known upper bound on how long a process step or message may take. A synchronous algorithm relies on concrete time bounds. A partially synchronous system meets timing assumptions only under some conditions or after some point. These models differ in what a timeout lets us conclude.
+- **Links:** messages may be delayed, lost, duplicated, or reordered. If an algorithm assumes ordered delivery or retries, state which protocol provides that guarantee.
+- **Failures:** a process may crash and stop, crash and recover, omit messages, or send an incorrect value. Tolerating one failure model does not imply tolerating another.
+- **Clocks:** physical clocks on two nodes may disagree; a timestamp does not prove causal order. A logical clock records part of the event order but does not make the network synchronous.
+- **Processing and queues:** a request may wait in a queue before processing starts. A large queue absorbs short bursts but does not make the server process requests faster; waiting also increases latency. Queue limits and backpressure help prevent accumulated load from becoming a cascading failure.
+
+When evaluating a design, write down who owns the state, what steps each operation contains, which schedule can cause a failure, which histories the contract permits, and what assumptions it makes about messages, time, clocks, and process failures. More threads or nodes create more possible interleavings; they do not make a multi-step operation atomic.
 
 ## Check your understanding
 
-**If two threads read `x = 1`, one adds 2 and the other multiplies by 2, why can the result be 2?** Both compute from the old read; the later write overwrites the earlier result.
+**Two requests increment a counter from 0, but the final value is 1. What happened?** They both read 0 and both wrote 1. If the contract requires each increment to be atomic, no sequential order of two increments produces a final value of 1; one update was lost.
 
-**Does concurrency mean two commands run at precisely the same instant?** No. Their execution intervals can overlap even if a CPU alternates between their steps.
+**In what order may two overlapping increments be placed?** Either A then B or B then A. Both orders end at 2; if A returned before B started, the history must keep A before B.
 
-**Does a central database remove network uncertainty?** No. A caller can still lose the response after the server has processed the request and must decide whether to retry.
+**Does a client timeout after sending an increment prove the database did not increment?** No. The database may have committed while the response was lost; a blind retry can increment twice.
 
-Reading: *Database Internals*, chapter 8; the following notes explore consistency, failure detection, and consensus in greater depth.
+**Does concurrency require two steps to run simultaneously on two cores?** No. Their execution intervals only need to overlap; one CPU can still alternate between the steps.
+
+Reading: *Database Internals*, chapter 8; the definition is cross-checked against [Herlihy and Wing’s original 1990 linearizability paper](https://www.cs.cmu.edu/~wing/publications/HerlihyWing90.pdf), and the single-row update example against [PostgreSQL 18 transaction-isolation documentation](https://www.postgresql.org/docs/18/transaction-iso.html).

@@ -16,18 +16,18 @@ async function walk(directory) {
 }
 await walk(root);
 let indexableCount = 0;
-let redirectCount = 0;
+let redirectPageCount = 0;
 for (const file of html) {
   if (file.endsWith('/404.html')) continue;
   const source = await readFile(file, 'utf8');
   const relativePath = `/${relative(root, file).replaceAll('\\', '/')}`;
   const routeWithoutSlash = relativePath === '/index.html' ? '' : relativePath.replace(/\/index\.html$/, '').replace(/\.html$/, '');
   const route = routeWithoutSlash ? `${routeWithoutSlash}/` : '/';
-  const redirect = source.match(/<meta name="x-route-redirect" content="([^"]+)"/);
-  if (redirect) {
-    redirectCount += 1;
-    if (!source.includes('noindex, nofollow')) errors.push(`${relativePath}: compatibility redirect must be noindex`);
-    if (!source.includes('http-equiv="refresh"')) errors.push(`${relativePath}: redirect target is not present in refresh URL`);
+  const redirectPage = source.match(/<meta name="x-route-redirect" content="([^"]+)"/);
+  if (redirectPage) {
+    redirectPageCount += 1;
+    if (!source.includes('noindex, nofollow')) errors.push(`${relativePath}: redirect page must be noindex`);
+    if (!source.includes('http-equiv="refresh"')) errors.push(`${relativePath}: redirect page is missing its refresh target`);
     continue;
   }
   indexableCount += 1;
@@ -51,4 +51,4 @@ for (const required of ['sitemap-index.xml', 'robots.txt', 'atom.xml', 'atom-vi.
 const robots = await readFile(join(root, 'robots.txt'), 'utf8');
 if (!robots.includes(`${site}${base}/sitemap-index.xml`)) errors.push('robots.txt: sitemap URL does not include the configured site/base path');
 if (errors.length) { console.error(`Build verification failed with ${errors.length} issue(s):`); errors.forEach((error) => console.error(`- ${error}`)); process.exit(1); }
-console.log(`Build verification passed: ${indexableCount} indexable HTML routes, ${redirectCount} compatibility redirects, one H1 and self-canonical URL per route.`);
+console.log(`Build verification passed: ${indexableCount} indexable HTML routes, ${redirectPageCount} redirect pages, one H1 and self-canonical URL per route.`);

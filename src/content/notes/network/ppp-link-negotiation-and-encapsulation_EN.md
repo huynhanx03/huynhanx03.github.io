@@ -3,11 +3,18 @@ title: "PPP: encapsulation and point-to-point link setup"
 category: "Network"
 tags: ["network", "ppp", "link-layer", "lcp", "ncp"]
 description: "Follow PPP framing, link negotiation with LCP, peer authentication, and network protocol setup with NCP."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "PPP in HDLC-like Framing (RFC 1662)"
+    url: "https://www.rfc-editor.org/rfc/rfc1662.html"
+  - title: "PPP over Ethernet (PPPoE) (RFC 2516)"
+    url: "https://www.rfc-editor.org/rfc/rfc2516.html"
+  - title: "The PPP Multilink Protocol (RFC 1990)"
+    url: "https://www.rfc-editor.org/rfc/rfc1990.html"
 translationKey: "network/ppp-link-negotiation-and-encapsulation"
 ---
 
-**Point-to-Point Protocol (PPP)** carries network-layer data over a link with two endpoints, such as a serial line or some WAN access links. On a dedicated PPP link, peers do not contend as stations sharing a Wi-Fi channel or historical half-duplex Ethernet do; modern full-duplex Ethernet also avoids that contention. PPP is more than a header: it is a set of mechanisms for establishing a link, negotiating options, authenticating peers, and configuring network protocols.
+**Point-to-Point Protocol (PPP)** carries network-layer data over a two-endpoint link such as a serial line, WAN access link, or PPP over Ethernet (PPPoE). PPP is more than an encapsulation header: it coordinates link setup, option negotiation, peer authentication, and network-protocol configuration. With PPPoE, discovery finds an access concentrator before LCP begins.
 
 Remember the sequence: **physical link up → LCP negotiates the link → authenticate if requested → NCP configures each network protocol → exchange data → terminate the link**. Each direction can negotiate options independently; one peer proposing an option does not mean the other accepted it.
 
@@ -55,7 +62,7 @@ PPP can run without authentication when policy permits, but remote access common
 - **CHAP** uses a random challenge and a response calculated from the challenge and a shared secret, avoiding direct transmission of the password. It does not solve every attack and does not make the link end-to-end secure.
 - **EAP** is a framework for multiple authentication methods. An access server can delegate decisions to a central authentication system. Protection depends on the EAP method, certificate/identity validation, configuration, and deployment.
 
-Algorithm names, vendor extensions, and encryption choices in the book's examples belong to the historical dial-up/Windows access ecosystem of that era; do not use them as current secure configuration advice.
+PPP authentication determines whether a peer may open a session; it does not encrypt the payload. For PPPoE, use a method supported by the access provider and protect traffic at the layer that needs it: TLS protects application sessions, while VPNs use an authenticated encryption protocol such as IPsec or WireGuard.
 
 ## NCP enables IPv4 or IPv6
 
@@ -72,13 +79,17 @@ LCP establishes link-level agreement; NCP configures each network protocol. “P
 
 Simply sending whole packets alternately across links can cause reordering when their delays differ. MP sequence numbers let the receiver reorder fragments, at the cost of buffering and possibly waiting for a late fragment. MRRU specifies the size of a reassembled packet the bundle can receive; an endpoint discriminator identifies members of the same bundle. Extensions can add or remove links dynamically, depending on implementation.
 
+Each fragment header has two boundary bits. **B (Beginning)** is 1 on the first fragment of an original packet; **E (Ending)** is 1 on its last fragment. For example, if one packet is split into three pieces, the receiver sees `(B,E) = (1,0)`, `(0,0)`, then `(0,1)`. If a packet fits in one fragment, both bits are 1. The sequence number advances for every fragment in the bundle, helping the receiver order pieces and detect a gap; it does not retransmit lost data by itself.
+
+The default sequence number is 24 bits, so the MP header is 4 bytes. The peers can negotiate a 2-byte header with a 12-bit sequence number through LCP option type 18. If they do not agree on that option, they use the 24-bit form. The shorter header reduces overhead but has a smaller sequence space; the receiver interprets values within the state of the negotiated bundle.
+
 Bundling does not guarantee throughput equal to the sum of nominal link rates. Overhead, delay differences, load distribution, and endpoint bottlenecks all matter.
 
 ## Payload and header compression
 
 PPP distinguishes **payload compression** from **protocol-header compression**. CCP (Compression Control Protocol) negotiates payload compression algorithms; a reset mechanism can resynchronize if decompression state diverges. Compression can reduce transmitted bytes but costs CPU, and already-compressed or encrypted data usually compresses poorly.
 
-Header compression exploits the fact that successive packets in a TCP/IP flow repeat much of their header. Rather than resend every field, peers keep state and send a flow identifier plus changing fields. VJ compression is a historical TCP/IPv4 example; later mechanisms cover more protocols and links. Because decompression depends on state, transmission errors can corrupt compressed headers; link error checking and state recovery matter.
+Header compression exploits the fact that packets in the same flow repeat most header fields. Both endpoints keep a context for the flow and send its context ID plus changed fields, reducing bytes on a slow link. If a packet is lost or the context diverges, the receiver may decode incorrectly; the mechanism needs to detect this, refresh the context, or send a complete header. Frame FCS detects bit errors but does not resynchronize a compression context.
 
 ## Diagnose a connection in order
 

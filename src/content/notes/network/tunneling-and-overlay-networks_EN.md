@@ -3,7 +3,26 @@ title: "Tunneling and Overlay Networks"
 category: "Network"
 tags: ["network", "tunnel", "overlay", "vpn", "encapsulation"]
 description: "Understand how tunnels encapsulate packets or frames, and how overhead, MTU, asymmetric paths, and security boundaries affect their design."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "WireGuard: a fast, modern, secure VPN tunnel"
+    url: "https://www.wireguard.com/"
+  - title: "IP Encapsulating Security Payload (ESP) (RFC 4303)"
+    url: "https://www.rfc-editor.org/rfc/rfc4303.html"
+  - title: "Generic Routing Encapsulation (RFC 2784)"
+    url: "https://www.rfc-editor.org/rfc/rfc2784.html"
+  - title: "Key and Sequence Number Extensions to GRE (RFC 2890)"
+    url: "https://www.rfc-editor.org/rfc/rfc2890.html"
+  - title: "Point-to-Point Tunneling Protocol (PPTP) (RFC 2637)"
+    url: "https://www.rfc-editor.org/rfc/rfc2637.html"
+  - title: "Layer Two Tunneling Protocol (RFC 2661)"
+    url: "https://www.rfc-editor.org/rfc/rfc2661.html"
+  - title: "Layer Two Tunneling Protocol Version 3 (RFC 3931)"
+    url: "https://www.rfc-editor.org/rfc/rfc3931.html"
+  - title: "Securing L2TP using IPsec (RFC 3193)"
+    url: "https://www.rfc-editor.org/rfc/rfc3193.html"
+  - title: "Configure VPN protocols in Routing and Remote Access"
+    url: "https://learn.microsoft.com/en-us/windows-server/remote/remote-access/configure-vpn-protocols"
 translationKey: "network/tunneling-and-overlay-networks"
 ---
 
@@ -19,7 +38,15 @@ original packet → add tunnel header → intermediate network → remove header
 
 Encapsulation does not replace routing: the intermediate network still needs to route the outer packet, while the tunnel endpoint needs to know where to forward the inner packet. Depending on the tunnel, its payload may be a layer 3 IP packet or a layer 2 frame. That determines which traffic types it can carry and whether it can extend a link or its broadcast scope.
 
-GRE is an example of general-purpose encapsulation. Its basic header identifies the encapsulated protocol; extensions can add a key to distinguish flows and a sequence number to help order packets. PPTP, a historical example in the book, combines GRE with PPP to create a virtual point-to-point link. L2TP provides a tunnel but does not encrypt traffic by itself. IP-in-IP, GRE, L2TP, IPsec-based VPNs, and UDP tunnels over IPv4 or IPv6 have different properties, reliability, and purposes; they should not be treated as interchangeable choices.
+GRE illustrates general-purpose encapsulation: its header identifies the inner protocol, while extensions can add a key or sequence number. For current VPN deployments, IPsec ESP can protect packets in tunnel mode; WireGuard encapsulates IP over UDP and authenticates and encrypts traffic between configured peers. GRE and IP-in-IP only add an encapsulation layer; they do not authenticate or encrypt by themselves. Choose a tunnel based on peer identity, confidentiality, routing, NAT, and MTU requirements; these mechanisms are not interchangeable.
+
+## How do GRE, L2TP, and PPTP differ?
+
+GRE places a header between the outer header and the payload. Its **Protocol Type** identifies the inner payload. For GRE over IPv4, IP protocol number 47 carries the GRE packet; this is an IP protocol number, not a TCP or UDP port. The base header can include a checksum, while extensions can add a 32-bit **Key** to identify a logical flow and a 32-bit **Sequence Number** to check ordering. The key is a flow label, not a secret key. The sequence field can help identify out-of-order packets, but GRE does not retransmit lost payloads, and these fields do not provide authentication or encryption.
+
+L2TP tunnels PPP sessions; L2TPv3 also defines how to carry multiple layer 2 connections between IP nodes. L2TP itself does not encrypt the data. In an L2TP/IPsec setup, IPsec provides the protection while L2TP handles encapsulation and session control.
+
+PPTP also carries PPP over IP, but uses a GRE version 1 variant. It separates a control channel over TCP port 1723 from a GRE data channel; the data header includes a Call ID, payload length, and sequence/acknowledgment fields where present. Its acknowledgment supports rate control and transmission feedback; it does not mean user payload is retransmitted like TCP. Microsoft's current documentation says new Windows Server 2025 RRAS setups do not accept PPTP/L2TP by default, while existing configurations and earlier releases retain their own behavior. Microsoft does not recommend these protocols because of their lack of security features. This context helps identify the protocols; it is not a recommendation for a new VPN deployment.
 
 ## A tunnel does not secure traffic by itself
 
@@ -35,7 +62,7 @@ The outer header consumes space in each packet, reducing the maximum payload tha
 
 The two ends of a tunnel may traverse different physical paths. Even a logically symmetric tunnel does not guarantee the same latency, bandwidth, or Path MTU in both directions. A one-way link may not support a link protocol that requires exchanges in both directions. One workaround is to carry the return traffic through a tunnel over another network; this hides the asymmetry from upper layers, but does not remove the delay or bandwidth limits.
 
-Both endpoints need compatible endpoint addresses, payload types, routes, policies, and authentication mechanisms. Automatic configuration reduces manual work but does not remove dependencies on NAT, firewalls, DNS, or interoperability. Examples such as 6to4, Teredo, PPTP, and operating-system commands in *TCP/IP Illustrated* reflect the context of its 2012 edition; check current standards, support, and security guidance before deploying them.
+Both endpoints need compatible addresses, payload types, routes, policies, and authentication mechanisms. Automatic configuration reduces manual work but does not remove dependencies on NAT, firewalls, DNS, or interoperability. Before deployment, verify bidirectional routes, effective MTU after encapsulation, firewall policy, peer identity, key lifecycle, and the update policy of the selected implementation.
 
 ## Summary
 

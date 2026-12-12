@@ -2,48 +2,71 @@
 title: "Linux logs: the journal, syslog, and log rotation"
 category: "Operating System"
 tags: ["linux", "logging", "journalctl"]
-description: "Find where logs are collected, filter them by time and service, and understand why logs need rotation."
-updated: 2026-10-16
+description: "Find the actual log source, filter records with a purpose, and manage storage without losing evidence needed for an investigation."
+updated: 2026-10-28
 translationKey: "operating-system/linux-journal-logging-rotation"
 ---
 
-When a service fails, logs provide a time-ordered record of what the system observed. Linux may write logs to the systemd journal, forward them through syslog, or store them as files under `/var/log`. Not every machine stores logs the same way.
+Logs help only when we know who wrote them, where they are stored, and whether the system still retains them. A Linux machine may use the systemd journal, a syslog daemon, application-specific files, or all three. Do not start by guessing a fixed path.
 
-## The journal and log files
+## Find where a message is written
 
-`journald` receives messages from the kernel, services, and applications. Depending on configuration, the journal may exist only in memory until the next boot or persist on disk. `journalctl` reads these records and can filter by boot, unit, priority, or time range.
+On a systemd machine, `systemd-journald` receives messages from the kernel, systemd services, and programs that use supported logging interfaces. Use `journalctl` to read the journal. A syslog daemon such as rsyslog or syslog-ng may receive or forward messages and write files; an application may also write its own files. Therefore `/var/log/syslog`, `/var/log/messages`, and `/var/log/auth.log` are not guaranteed paths on every distribution.
 
-Files such as `/var/log/auth.log`, `/var/log/syslog`, or application-specific logs depend on the distribution and service. A syslog daemon may receive messages, write them to files, or forward them to a central log host. Confirm where the machine under investigation writes logs instead of assuming a path.
+Start by identifying the actual service and logger. `systemctl status service-name` shows its state and some recent output; `journalctl -u service-name` queries the journal by unit. If a message is missing, inspect the application's logging configuration, the syslog daemon, the service configuration, and any forwarding destination. A process may send a message to the journal without the unit metadata attached to output collected directly by systemd; filtering by unit can then miss it.
 
-In the traditional syslog model, an application often sends messages through the Unix socket `/dev/log`; the daemon may write them locally or receive and forward logs over the network to centralize multiple machines. A facility classifies the source (for example, kernel or mail), while severity/priority indicates urgency. The journal stores additional structured fields and systemd metadata. Its `PRIORITY` field uses the same severity scale as syslog: 0 is emergency and 7 is debug, though tools may display different labels. See [journal fields](https://github.com/systemd/systemd/blob/main/man/systemd.journal-fields.xml).
+Syslog classifies messages by **facility** (a source or group such as kernel, auth, or mail) and **severity** (urgency). The journal stores structured fields and metadata collected by systemd. `PRIORITY` uses the same numeric scale as syslog: 0 is most urgent and 7 is debug. A facility identifies a kind of source; it does not prove the source's identity. Application-provided content still needs to be evaluated within its trust boundary.
 
-Networked logs need source authentication and transport protection when they contain sensitive data. Encryption does not prove that application-provided content is truthful; logs should be treated as evidence with a source and trust boundary, not absolute truth.
+## Filter for the question you are asking
 
-## Read logs with a purpose
+- `journalctl -b`: all messages from the current boot.
+- `journalctl -b -1`: the previous boot, if those records are still retained.
+- `journalctl --list-boots`: list boot IDs and the time ranges for which records remain.
+- `journalctl -k -b`: kernel messages from this boot.
+- `journalctl -u ssh.service --since "2026-10-28 10:00" --until "2026-10-28 10:30"`: one service over a time range.
+- `journalctl -p 0..4`: filter from emergency through warning.
+- `journalctl -f -u service-name`: follow new messages from a service.
+- `journalctl -o verbose -n 1`: inspect the structured fields of one record.
 
-- `journalctl -b`: logs from the current boot.
-- `journalctl -b -1`: the previous boot, if the journal is persistent.
-- `journalctl -u ssh.service --since today`: a unit's logs since the start of the day.
-- `journalctl -p warning..alert`: filter by priority.
-- `journalctl -f`: follow new log entries.
-- `dmesg -T`: kernel messages, useful for investigating device errors.
+When comparing logs from different machines, record the time zone or normalize times to UTC. Read a few lines before and after the failure: the last message often describes where the failure was detected, not its original cause. Use request IDs, PIDs, boot IDs, or application fields to connect records from one operation.
 
-Record the time and time zone, then compare application, service, kernel, and network logs. A line saying “failed” is often a symptom; the lines before it may contain the root error.
+## The journal may be lost at reboot or retained on disk
 
-## Rotation and disk usage
+`journald.conf` controls `Storage=`. `volatile` writes under `/run/log/journal`, so the data disappears at reboot. `persistent` prefers `/var/log/journal`; `auto` selects persistent storage when that directory exists; `none` disables journal storage, though other forwarding configured separately may still work. Defaults and directory setup depend on the systemd version, packaging, and machine configuration; inspect the actual host rather than inferring behavior from its distribution name.
 
-An unbounded log file eventually fills a filesystem. Log rotation renames or compresses old files, creates a new one, and deletes data according to policy. `logrotate` is common; the journal has its own size limits. If a process still has a deleted file open, `du` and `df` may report different usage until that process closes the file.
+Check current use with `journalctl --disk-usage`. `SystemMaxUse=` and `SystemKeepFree=` limit journal storage on a regular file system; `RuntimeMaxUse=` and `RuntimeKeepFree=` apply to runtime storage. `SystemMaxFileSize=` and `RuntimeMaxFileSize=` affect when journal files rotate, while `MaxRetentionSec=` sets an age limit. Size and retention are different policies: one limits space, the other limits how long records are kept.
 
-Do not casually delete a log that a process is writing. Use the service's rotation or reopen mechanism, retain logs long enough to investigate, and avoid writing secrets such as tokens or passwords into logs.
+To shrink storage manually, `journalctl --vacuum-size=...` or `--vacuum-time=...` removes archived journal files. The active file is not necessarily removed in that pass, so final usage may differ from the requested number. Combine `--rotate` with vacuuming to archive active files before cleanup. Vacuuming deletes old data and may remove evidence needed for an investigation; define a retention policy first, then vacuum only when the consequences are understood.
+
+## File logs and logrotate
+
+For file logs, `logrotate` commonly renames the current file, creates a replacement, then compresses or deletes old copies according to a schedule and retention policy. The process writing the file needs to be told to reopen it; a post-rotation hook often does this. If the file is only renamed and the process is not notified, it may keep writing to the old inode.
+
+`copytruncate` copies a file and then truncates the open file, avoiding the need for the process to reopen it, but a small window can lose new data. It is a trade-off, not the safest default for every application. Prefer an application-supported reopen or rotation method when available, check the hook and ownership/mode of the new file, and verify that the process writes to the expected file.
+
+If `df` shows a file system still in use but `du` cannot find the space, a process may hold an open descriptor to an unlinked file. Find the open descriptor and have the service close or reopen the file through its supported mechanism; do not blindly delete more logs.
+
+## Centralized logs and trust boundaries
+
+Forwarding logs to a central host helps preserve records if the source host fails and makes it easier to compare services. But encryption in transit protects the connection; it does not prove that the source process did not write a false message or that the sending host was uncompromised. When logs contain sensitive data, restrict readers, choose retention deliberately, protect transport, and keep passwords, tokens, and secrets out of messages.
 
 ## Check your understanding
 
-**Which boot does `journalctl -b` show?** The current boot.
+**Does `journalctl -b -1` guarantee that the previous boot is available?** No. The journal may be volatile, or retention may already have removed the records.
 
-**Why might disk usage not fall after a log file is deleted?** A process may still hold an open file descriptor for it.
+**Will `journalctl --vacuum-size=1G` always make total journal usage exactly 1 GB?** Not necessarily. Active files are not removed like archived files, and limits are applied through journal file management.
 
-**Is rotation only for saving disk space?** No. It also manages retention, compression, and handoff to the process writing the log.
+**Is renaming a log file enough to make a process write to the new file?** No. It may keep its file descriptor to the old file until it is told to reopen.
+
+**Does the absence of output from `journalctl -u service` prove the service wrote no logs?** No. A message may have used another path or lacked unit metadata.
 
 ## Read next
 
-When logs indicate resource exhaustion, correlate their timestamps with CPU, memory, I/O, and cgroup limits.
+[Logs, time, and scheduled jobs on Linux](../linux-logs-time-jobs/) explains clocks and schedulers. For records related to a login, see [Linux users, groups, permissions, and PAM](../linux-users-permissions-pam/).
+
+## References
+
+- [systemd-journald](https://www.freedesktop.org/software/systemd/man/latest/systemd-journald.service.html)
+- [journald.conf: storage and limits](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html)
+- [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html)
+- [logrotate manual](https://man7.org/linux/man-pages/man8/logrotate.8.html)

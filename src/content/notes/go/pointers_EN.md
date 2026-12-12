@@ -2,8 +2,8 @@
 title: "Pointers: changing a variable through its address"
 category: "Go"
 tags: ["golang", "basics", "pointers", "memory"]
-description: "Distinguish copying a pointer, mutating its target, and replacing it; understand nil, new, variable lifetime, and when a pointer is appropriate."
-updated: 2026-10-15
+description: "Distinguish copying a pointer, mutating its target, and replacing it; understand nil, receivers, aliases, and data lifetime."
+updated: 2026-11-08
 translationKey: "go/pointers"
 ---
 
@@ -67,6 +67,27 @@ If the caller needs to switch to another object, returning a new pointer and let
 
 Slices and maps show a related distinction: passing them by value still permits changes to shared underlying data, so `*[]T` or `*map[K]V` is normally unnecessary merely to mutate elements. A pointer to a slice serves another purpose, such as an API that truly needs to replace the caller's slice value. [Slices](/en/notes/go/slices/) explains why returning a slice after `append` is common.
 
+## Choose a pointer receiver when a method must mutate its object
+
+A receiver is another method parameter. A value receiver receives a copy of the value; a pointer receiver receives a copied address and can reach the pointed-to object:
+
+```go
+type Counter struct{ value int }
+
+func (c Counter) Value() int { return c.value }
+func (c *Counter) Add(delta int) { c.value += delta }
+
+counter := Counter{value: 1}
+counter.Add(2)
+fmt.Println(counter.Value()) // 3
+```
+
+`Add` needs a pointer receiver because it must change the original `counter.value`. When calling `counter.Add(2)`, Go lets an addressable variable supply its address; this is equivalent to `(&counter).Add(2)`. The pointer is still passed by value: the method receives a copy of the pointer, while its target is shared.
+
+Use a pointer receiver when a method must change the object or when its receiver contains a field that should not be copied on each call, such as a used mutex. This choice prevents a receiver copy for that method call; it does not prevent copies elsewhere in the program. A pointer receiver can also avoid copying a large struct, but benchmarking a real workload is the way to tell whether that cost matters. A value receiver often fits a small type intended to behave as an independent value. Consistency makes an API easier to predict; receiver choice also affects the method sets used by values and pointers to satisfy interfaces.
+
+A value receiver does not guarantee that all nested data is independent: a copied struct may still contain slices, maps, or pointers to shared data. The [methods and receivers note](/en/notes/go/methods/) covers method sets, method values, and receiver choice in more depth.
+
 ## nil means there is no target
 
 ```go
@@ -118,6 +139,8 @@ Go permits this example. Although created inside the function, `n` must live lon
 
 The compiler uses **escape analysis** to determine whether data must survive beyond where stack placement is possible. Returning a local address often causes escape, but inlining and other optimizations can change allocation decisions at a call site. Seeing `new` or `&` alone does not establish a heap allocation.
 
+The direction in which a pointer is passed does not decide storage by itself: if a callee only reads the value while its caller is still active and does not retain the pointer, the caller's variable may remain on the stack. Track whether the pointer is returned, stored somewhere longer-lived, or passed to work that continues after the caller ends. The [stack, heap, and escape analysis](/en/notes/go/garbage_collection/) note follows these lifetime paths in more detail.
+
 To investigate compiler decisions for a particular project, this command can help:
 
 ```sh
@@ -125,6 +148,33 @@ go build -gcflags="-m" ./...
 ```
 
 This is a reference command for compiler diagnostics, not a measurement performed for this article. Interpret diagnostics alongside the compiler version, flags, and actual code; optimization can change when those change. No `unsafe` manipulation is needed to make the example valid. In Go implementations, goroutine stacks can move as they grow, and pointers in ordinary Go code are maintained appropriately.
+
+### A pointer can keep shared data reachable
+
+A live pointer keeps its target from being collected. A slice also refers to its backing array, so a small view can keep a much larger array alive:
+
+```go
+message := make([]byte, 1<<20) // 1 MiB
+kind := message[:5]
+message = nil
+fmt.Println(len(kind)) // 5
+```
+
+After `message` is set to nil, `kind` still refers to the original backing array. If only those five bytes need to live longer, copy them into separate storage; limiting `cap` with a full slice expression does not detach the backing array. This is the lifetime of referenced data, separate from whether the compiler places a particular variable on the stack or heap.
+
+With slices of pointers or structs containing references, elements removed from the visible range may still keep other objects alive if their backing-array slots have not been cleared. When manually shortening a pointer slice and those references should be released, clear the tail before changing its length:
+
+```go
+type Record struct{ Payload []byte }
+records := make([]*Record, 100)
+keep := 2
+
+clear(records[keep:]) // clear is available since Go 1.21
+records = records[:keep]
+fmt.Println(len(records)) // 2
+```
+
+`clear` assigns each element its zero value; an object is collected only when no references to it remain. Functions such as `slices.Delete` have version-specific behavior; since Go 1.22 they clear the obsolete tail. The [slices note](/en/notes/go/slices/) covers aliasing, capacity, and deletion in more depth.
 
 ## Mutate the old object or replace it with a new one?
 
@@ -177,3 +227,8 @@ Ordinary Go does not support C/C++-style `p+1` pointer arithmetic and requires n
 - [Go FAQ: stack or heap](https://go.dev/doc/faq#stack_or_heap) — lifetime and storage decisions.
 - [Go 1.26 language changes](https://go.dev/doc/go1.26#language) — expression operands for `new`.
 - [sync.Mutex](https://pkg.go.dev/sync#Mutex) — restriction on copying a mutex after use.
+- [Go memory model](https://go.dev/ref/mem) — data accessed by multiple goroutines needs synchronization.
+- [Go Mistakes #25–#26](https://www.manning.com/books/100-go-mistakes-and-how-to-avoid-them), chapter 3, PDF pp.97–104 — append side effects on shared slices and data retained through backing arrays.
+- [Go Mistakes #42](https://www.manning.com/books/100-go-mistakes-and-how-to-avoid-them), chapter 6, PDF pp.147–149 — choosing a value or pointer receiver.
+- [Go 1.21 release notes](https://go.dev/doc/go1.21#language) — the `clear` built-in.
+- [Robust generic functions on slices](https://go.dev/blog/generic-slice-functions) — clearing obsolete tail elements in `slices` functions since Go 1.22.

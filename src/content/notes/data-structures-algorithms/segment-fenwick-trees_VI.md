@@ -8,8 +8,13 @@ series: "DSA nâng cao"
 seriesOrder: 9
 tags: ["segment-tree", "fenwick-tree", "range-query", "lazy-propagation"]
 description: "Hai cách lưu tổng trên các đoạn và sự khác nhau giữa truy vấn tĩnh, cập nhật điểm và lazy propagation."
+sources:
+  - title: "Competitive Programmer’s Handbook — range queries, §§9.1–9.3"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
+  - title: "Segment Tree — CP-Algorithms, range updates and lazy propagation"
+    url: "https://cp-algorithms.com/data_structures/segment_tree.html#range-updates-lazy-propagation"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Tổng tiền tố trả tổng đoạn bằng một phép trừ. Nhưng nếu sửa a[2], mọi prefix sau vị trí ấy đều có thể phải đổi, tốn O(n). Khi cập nhật và truy vấn xen kẽ nhiều lần, ta muốn giữ những tổng trung gian sao cho một thay đổi chỉ ảnh hưởng ít ô.

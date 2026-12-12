@@ -3,13 +3,13 @@ title: "Maps: key lookup, synchronization, and runtime generations"
 category: "Go"
 tags: ["golang", "maps", "fundamentals"]
 description: "A map stores key → value associations. Learn the guaranteed language behavior first, then read bucket/Swiss Table internals as version-specific implementation details; these are different layers of knowledge."
-updated: 2026-10-15
+updated: 2026-11-08
 translationKey: "go/maps"
 ---
 
 A score of zero can mean two things: a player has not scored, or the player is not in our records. A map lets us look up a score by name, but a plain lookup does not tell these situations apart. Start with that distinction; later, the same map will become shared state that needs a clear synchronization rule.
 
-This lesson assumes functions, structs, and basic slice use. The examples are independent snippets: put statements in `main`, declarations outside it, and import `fmt`, `math`, or `sync` where used. Expected results follow from language rules; runtime diagrams describe particular implementations rather than the language contract.
+This lesson assumes functions, structs, and basic slice use. The examples are independent snippets: put statements in `main`, declarations outside it, and import `fmt`, `math`, `maps`, `slices`, or `sync` where used. Expected results follow from language rules; runtime diagrams describe particular implementations rather than the language contract.
 
 ## Store a value, then ask whether the key exists
 
@@ -27,6 +27,28 @@ fmt.Println(len(scores)) // 0
 `map[string]int` associates string keys with integer values. The assignment creates the entry for An even though its value is zero. Looking up Binh returns the zero value of `int` too, but `ok` is false because there is no entry. Use the two-result form whenever absence has a meaning different from a stored zero.
 
 The argument 100 to `make` is a size hint. It creates no entries and does not give the map a public capacity; `cap(scores)` is invalid. A literal such as `map[string]int{"An": 10}` creates entries immediately. `len` counts entries, and deleting an absent key is valid.
+
+When you know roughly how many keys will be inserted, a size hint can reduce growth work while adding entries:
+
+```go
+words := []string{"Go", "map", "Go"}
+counts := make(map[string]int, len(words))
+for _, word := range words {
+    counts[word]++
+}
+fmt.Println(counts["Go"], len(counts)) // 2 2
+```
+
+Here `len(words)` is an upper bound on the number of distinct keys, not a promise about the final entry count. A long input with many repetitions may make the hint larger than needed. Choose it from the expected workload; do not turn one machine's benchmark into a general rule.
+
+The book illustrates the benefit with a benchmark that inserts one million entries:
+
+~~~text
+BenchmarkMapWithoutSize-4    6    227413490 ns/op
+BenchmarkMapWithSize-4      13     91174193 ns/op
+~~~
+
+In the author's run, the size hint reduced time per operation by about 60%. This is not a promise for every machine, workload, or current Go release. In particular, Go 1.24 changed the built-in map implementation. Treat the result as a reason to consider a size hint when the expected scale is known, then measure the real workload if performance matters.
 
 A zero-value map introduces another distinction:
 
@@ -96,9 +118,50 @@ fmt.Println(present) // true
 
 `struct{}` expresses that only membership matters. Although that value has size zero, the map still needs keys, metadata, and possibly padding. It does not guarantee an exact one-byte saving per entry compared with `bool`.
 
+## A string-key lookup from `[]byte` has a specific optimization
+
+String-keyed maps often receive data from a decoder or socket as `[]byte`. Go does not allow a slice as a map key, so the expression must convert it to a string:
+
+```go
+value := counts[string(keyBytes)]
+```
+
+For this direct lookup form, Go's compiler-optimization documentation lists a case where the compiler can avoid a temporary copy from the byte slice to a string. This is a compiler optimization, not a promise in the language specification. A similar-looking variant—such as converting first into a `key` variable and then using `counts[key]`—can produce different machine code; do not infer allocation counts from source forms that merely look alike.
+
+The optimization's scope matters too. A lookup does not keep that string as an independent value after the expression. If the program must store the key elsewhere, return it to a caller, or keep it after `keyBytes` is reused, it still needs appropriate string ownership. Write the clearest form first; rely on this optimization only when a profile for the exact compiler version shows that the conversion matters. The [garbage collection](/en/notes/go/garbage_collection/) note connects this case to allocation and ownership.
+
+## Compare map contents according to the contract you need
+
+A map itself can only be compared with `nil`; `left == right` is invalid. When keys and values are comparable, `maps.Equal` compares the key/value pairs and uses `==` for each value. For slice values, choose an element comparison:
+
+```go
+left := map[string][]int{"scores": []int{10, 20}}
+right := map[string][]int{"scores": []int{10, 20}}
+same := maps.EqualFunc(left, right, func(a, b []int) bool {
+    return slices.Equal(a, b)
+})
+fmt.Println(same) // true
+```
+
+This comparison function asks whether the score lists contain the same elements in the same order. For pointer values, `==` compares addresses; if domain meaning requires comparing object contents, the function must define that rule. `maps.Equal` treats a nil map and an empty map as equal sets of entries. If an API distinguishes “map not provided” from “provided but empty,” check for nil separately. The `maps` package also has no special handling for keys unequal to themselves, such as NaN, so a map with such a key may not compare equal to itself with `maps.Equal`. See [Comparing values and designing types](/en/notes/go/structs/) for the broader comparison rules.
+
 ## Iteration is a traversal, not a sorted view
 
 Range order is unspecified and may change on the next traversal. For a report with stable output, collect keys into a slice, sort them, and look up values in that order.
+
+```go
+scores := map[string]int{"Binh": 5, "An": 7}
+names := make([]string, 0, len(scores))
+for name := range scores {
+    names = append(names, name)
+}
+slices.Sort(names)
+for _, name := range names {
+    fmt.Println(name, scores[name])
+}
+// An 7
+// Binh 5
+```
 
 Changes made during an otherwise synchronized traversal have defined limits: an entry deleted before it is reached is not produced; an entry newly inserted may be produced or skipped. Do not use this permission as authorization for unsynchronized writes from another goroutine. Iteration and concurrent access are separate questions.
 
@@ -194,7 +257,9 @@ bmap: tophash[8] | keys[8] | values[8] | overflow reference
 
 `B` controls a power-of-two bucket count, not an exact public capacity. A per-map hash seed changes distribution. Low hash bits choose a bucket; `tophash` filters candidates before full equality. Eight primary slots do not limit lookup to eight comparisons because collisions can create overflow chains. Separating keys from values can reduce padding relative to alternating pairs, depending on the key/value layout.
 
-The historical implementation typically grew around 6.5 entries per bucket, roughly 81% of the primary slots. It retained old and new bucket arrays together and evacuated buckets incrementally during mutations. This spreads migration work rather than copying the entire map at once. Excess overflow could trigger a same-size grow to reorganize storage without doubling bucket count. This growth is map work, not a GC stop-the-world phase.
+The historical implementation typically grew around 6.5 entries per bucket, roughly 81% of the primary slots. Each bucket held eight slots; too many overflow buckets could also trigger growth. It retained old and new bucket arrays together and evacuated buckets incrementally during mutations. This spreads migration work rather than copying the entire map at once. Excess overflow could trigger a same-size grow to reorganize storage without doubling bucket count. This growth is map work, not a GC stop-the-world phase.
+
+Figures 3.15–3.17 in the book first show one key in a bucket, then a second colliding key in the same bucket, and finally an overflow bucket linked when the primary bucket fills. In the diagram, **"two"** and **"six"** are deliberately shown at index 0; this is a collision example, not a fixed bucket for a string across runs. Lookup follows the selected bucket and compares candidate keys in it and its overflow chain. In the book's older model, the worst case is **O(p)** where **p** is the number of entries examined in that bucket and its overflow buckets; a typical lookup is expected to be close to **O(1)** with a good hash distribution. This describes the historical runtime model below, not the layout of today's built-in map.
 
 ### Swiss Tables introduced in Go 1.24
 
@@ -225,7 +290,35 @@ In the older design, `read` served a fast view while `dirty` held keys needing a
 
 ## Removing entries and releasing memory are different events
 
+To investigate this behavior, the book starts with a **map[int][128]byte**, inserts one million entries, deletes them all, and runs GC while keeping the map itself alive. This separates two questions: have the entries disappeared from lookup, and has the map's internal storage become smaller? Read the reported measurements as one runtime and benchmark environment, not as a promise for every Go release.
+
+In the run printed in the book, `Alloc/1024` is about 0 MB initially, 461 MB after inserting one million entries, and 293 MB after deletion and GC. The program keeps the map alive through the final measurement with `runtime.KeepAlive(m)`, so the collector cannot reclaim the map itself. With `[128]byte` values, the older runtime stores the large values in the bucket storage; deleting entries does not make that storage smaller.
+
+The book also tries `map[int]*[128]byte`. The measurement is about 182 MB after inserting one million entries and 38 MB after deletion and GC. The buckets need to retain only pointers, while the 128-byte arrays they point to can be reclaimed once no references remain. The trade-off is a separate object per value, another pointer indirection, and more GC work. These figures come from the book's older runtime and workload; they do not predict the exact footprint of a map on a current runtime.
+
+| Map type in the book's example | After inserting 1 million entries | After deleting entries and running GC |
+| --- | ---: | ---: |
+| `map[int][128]byte` | about 461 MB | about 293 MB |
+| `map[int]*[128]byte` | about 182 MB | about 38 MB |
+
+These are the program's `Alloc/1024` readings, not RSS or a map memory limit. They show why “the key was deleted” and “the map's storage became smaller” are different events. Go 1.24 moved built-in maps to Swiss Tables, so the old bucket diagrams and these measurements do not describe today's layout. The language contract still does not promise that `delete` or `clear` shrinks a map; inspect the runtime version and measure your workload when storage footprint matters.
+
 Neither `delete` nor `clear` promises immediate storage shrinkage. If a formerly large map will remain small, copying retained entries into a new map can release the old storage once every alias stops retaining it. Dropping the map entirely works when none of its entries are needed. Both require synchronization if other goroutines use the map.
+
+```go
+active := map[string]int{"a": 1, "b": 2}
+keep := map[string]bool{"a": true}
+smaller := make(map[string]int, len(active))
+for key, value := range active {
+    if keep[key] {
+        smaller[key] = value
+    }
+}
+active = smaller
+fmt.Println(active) // map[a:1]
+```
+
+While `smaller` is built, both maps exist, so the operation may temporarily use more memory. The final assignment changes only the `active` variable; other aliases still refer to the old map. If values contain slices, maps, or pointers, copying entries is still shallow. Compact only when the live set has become much smaller and the expected memory benefit justifies copying.
 
 GC eligibility is another step, and returning pages to the operating system is another. RSS need not drop immediately after entries disappear. [Garbage collection](/en/notes/go/garbage_collection/) explains those measurements.
 
@@ -243,7 +336,11 @@ GC eligibility is another step, and returning pages to the operating system is a
 
 ## References
 
-- [Go specification: maps](https://go.dev/ref/spec#Map_types), [indexing](https://go.dev/ref/spec#Index_expressions), and [range](https://go.dev/ref/spec#For_range) — language behavior.
+- [Go specification: maps](https://go.dev/ref/spec#Map_types), [indexing](https://go.dev/ref/spec#Index_expressions), [make](https://go.dev/ref/spec#Making_slices_maps_and_channels), and [range](https://go.dev/ref/spec#For_range) — language behavior.
+- [Package maps](https://pkg.go.dev/maps) — `maps.Equal`, `maps.EqualFunc`, and generic map operations added in Go 1.21.
 - [Swiss Table maps](https://go.dev/blog/swisstable) — the Go 1.24 design and growth rationale.
-- [sync.Map](https://pkg.go.dev/sync#Map) and [RWMutex](https://pkg.go.dev/sync#RWMutex) — API contracts.
-- [Go 1.23 map source](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go), [Go 1.23 sync.Map source](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go), and [Go 1.24 release notes](https://go.dev/doc/go1.24#sync) — historical implementations and transition.
+- [Current runtime map source](https://go.dev/src/internal/runtime/maps/map.go) — implementation details that change by release.
+- [Compiler and runtime optimizations](https://go.dev/wiki/CompilerOptimizations) — the direct `map[string]T` lookup from `[]byte` and the warning that compiler optimizations are not language guarantees.
+- [sync.Map](https://pkg.go.dev/sync#Map), [RWMutex](https://pkg.go.dev/sync#RWMutex), and the [Go memory model](https://go.dev/ref/mem) — synchronization contracts and the requirement to serialize writes.
+- [Go FAQ: map concurrency](https://go.dev/doc/faq#atomic_maps) — why ordinary maps do not lock themselves.
+- [Go 1.23 map source](https://github.com/golang/go/blob/go1.23.0/src/runtime/map.go), [Go 1.23 sync.Map source](https://github.com/golang/go/blob/go1.23.0/src/sync/map.go), [current sync.Map source](https://go.dev/src/sync/map.go), and [Go 1.24 release notes](https://go.dev/doc/go1.24#sync) — historical implementations and transition.

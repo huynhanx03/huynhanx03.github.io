@@ -1,60 +1,73 @@
 ---
 title: "PPPoE: tìm access concentrator và mở phiên PPP"
 category: "Network"
-tags: ["network", "pppoe", "ppp", "ethernet", "dsl"]
-description: "Theo PPPoE từ discovery broadcast đến phiên PPP, xác thực thuê bao và cấu hình địa chỉ IP."
-updated: 2026-10-16
+tags: ["network", "pppoe", "ppp", "ethernet"]
+description: "Theo gói PPPoE từ discovery đến PPP, phân biệt xác thực với kết nối IP và tính đúng giới hạn MTU."
+updated: 2026-10-28
 translationKey: "network/pppoe-discovery-and-session"
 ---
 
-**PPPoE** đưa phiên PPP qua Ethernet. Một ví dụ kinh điển là modem DSL chạy bridge: máy tính hoặc router của khách hàng tự tạo phiên PPP với access concentrator (AC) của nhà mạng. Khi đó thiết bị đầu cuối dùng PPP để xác thực và thương lượng cấu hình; modem bridge không nhất thiết tự làm router IP.
+Một đường Ethernet có thể nối thiết bị tới nhà cung cấp mà chưa nói người dùng nào đang mở phiên dịch vụ. **PPPoE** tạo một phiên PPP giữa thiết bị khách hàng và access concentrator (AC) của nhà mạng. Nhờ phiên đó, dịch vụ có thể chạy các bước PPP như thương lượng link, xác thực thuê bao và cấu hình IP.
 
-PPPoE có hai giai đoạn: **Discovery** tìm AC và tạo session; sau đó **Session** mang packet PPP thông thường. Vì có thêm encapsulation, giới hạn MTU cần được tính trên toàn đường và phải tương thích với thiết bị, tunnel và path phía sau.
+Ví dụ thường gặp là router gia đình mở phiên PPPoE qua modem/ONT đang bridge. Modem/ONT chuyển frame; router khách hàng mới là PPP endpoint. Thiết bị chỉ có carrier/link Ethernet không đồng nghĩa PPPoE session đã mở, và session mở cũng chưa chứng minh IP đã được cấu hình.
 
-## Giai đoạn Discovery
+## Discovery tìm đúng access concentrator
 
-Client bắt đầu bằng **PADI** (Initiation) gửi Ethernet broadcast để hỏi có server PPPoE nào cung cấp service phù hợp không. Một hay nhiều AC có thể trả **PADO** (Offer) unicast. Client chọn offer rồi gửi **PADR** (Request) tới AC đã chọn. AC xác nhận bằng **PADS** (Session-confirmation) và cấp Session ID.
+Giả sử router yêu cầu service `internet`. Giai đoạn discovery chọn một AC và tạo Session ID:
 
-Thông điệp PADI/PADO/PADR/PADS mang các tag dạng type-length-value, chẳng hạn Service-Name và AC-Name. Host-Uniq giúp client ghép phản hồi với yêu cầu của nó; AC-Cookie có thể dùng để giảm một số dạng lạm dụng tài nguyên discovery. Tag là metadata của phiên, không phải bằng chứng xác thực thuê bao.
+| Thông điệp | Đường đi | Ý nghĩa |
+| --- | --- | --- |
+| **PADI** | Client broadcast | Hỏi AC nào cung cấp service phù hợp. |
+| **PADO** | Một hay nhiều AC trả lời unicast | Mỗi AC nêu tên và service có thể nhận. |
+| **PADR** | Client gửi unicast tới AC đã chọn | Yêu cầu AC mở phiên cho service đó. |
+| **PADS** | AC trả unicast | Chấp nhận yêu cầu và cấp Session ID; nếu service không được hỗ trợ, response mang lỗi và Session ID bằng 0. |
 
-EtherType Ethernet `0x8863` dùng cho discovery; `0x8864` dùng cho PPP session. PADI ban đầu broadcast, các bước sau thường unicast giữa client và AC. Sau PADS, hai bên dùng Session ID đã chọn để phân biệt phiên trên Ethernet.
+PADI/PADO/PADR/PADS là message discovery, dùng EtherType `0x8863`. Tag dạng type-length-value có thể mang Service-Name và AC-Name. Client có thể gửi Host-Uniq để tự ghép phản hồi với yêu cầu của mình; AC có thể dùng AC-Cookie nhằm giảm một số kiểu lạm dụng tài nguyên discovery. Đây là metadata/biện pháp giới hạn abuse, không phải xác thực thuê bao.
 
-## Giai đoạn PPP Session
+Sau PADS, phiên được nhận diện bởi Session ID cùng địa chỉ Ethernet hai phía. Session traffic dùng EtherType `0x8864`, Ethernet unicast và payload chứa frame PPP. Session ID ổn định trong phiên đó; không dùng lại nó để suy ra đã có IP.
 
-Khi session đã mở, payload Ethernet mang PPP packet. PPP chạy LCP để thương lượng link; nếu policy yêu cầu, hai đầu xác thực; sau đó IPCP và/hoặc IPv6CP cấu hình network layer. Có thể dùng thêm cơ chế PPP khác tùy dịch vụ và thiết bị.
+## PPP mới thương lượng link và cấu hình IP
 
-Kết nối PPPoE thành công ở discovery chưa chứng minh client đã có địa chỉ IP hay route. Khi debug, tách các tầng:
+Sau discovery, hai đầu chạy PPP bên trong session:
 
-1. Có nhận được PADO từ AC không?
-2. PADR/PADS có hoàn tất và Session ID có được cấp không?
-3. LCP có mở link và auth có thành công không?
-4. IPCP/IPv6CP có thương lượng địa chỉ không?
-5. Route, DNS, MTU và khả năng tới đích có hoạt động không?
+1. **LCP** thương lượng các tham số link PPP.
+2. Nếu dịch vụ yêu cầu, hai đầu thực hiện xác thực thuê bao theo policy nhà mạng.
+3. **IPCP** thương lượng cấu hình IPv4; **IPv6CP** cấu hình tham số PPP cần cho IPv6. Địa chỉ IPv6 toàn cục thường còn phụ thuộc prefix/RA hoặc cơ chế nhà cung cấp sử dụng.
+4. Router cài route và DNS theo cấu hình nhận được, rồi mới chuyển tiếp lưu lượng của các thiết bị LAN.
 
-Phiên kết thúc khi một bên gửi **PADT** (Termination), hoặc khi link nền bị ngắt. Lỗi ở discovery thường liên quan VLAN/bridge/service tag/AC; lỗi sau PADS có thể nằm ở PPP authentication hoặc IP configuration.
+Nếu PADI không nhận PADO, chưa tới bước xác thực PPP: kiểm tra bridge, VLAN/service tag, AC và đường Ethernet. Nếu đã có PADS nhưng IPCP/IPv6CP không mở, xem log LCP, authentication và network control protocol. Nếu đã có IP mà web không chạy, tiếp tục kiểm tra route, DNS, MTU và ICMP thay vì lặp lại discovery.
 
-## Giới hạn và bảo mật
+Phiên có thể kết thúc bằng **PADT** từ một trong hai phía hoặc do PPP/LCP/link nền bị ngắt. Khi PADT đã kết thúc session, các frame PPP tiếp theo không được gửi dưới Session ID cũ; muốn kết nối lại phải tạo session mới.
 
-PPPoE đóng gói PPP trên Ethernet, không tự tạo mã hóa. Xác thực subscriber và bảo vệ dữ liệu là việc của các cơ chế PPP/IPsec/TLS hoặc kiến trúc nhà mạng khác. Nếu LCP chọn phương thức xác thực yếu, việc link lên không có nghĩa thông tin bí mật được bảo vệ tốt.
+## MTU 1492 đến từ đâu?
 
-Encapsulation tiêu thụ một phần dung lượng frame khả dụng. Nếu interface, tunnel và upstream không thống nhất MTU, packet nhỏ có thể chạy nhưng packet lớn bị lỗi; cần kiểm tra PMTUD/ICMP phù hợp thay vì mặc định PPPoE đã đồng nghĩa với một MTU cụ thể trên mọi đường.
+Ethernet thông thường cho phép payload tối đa 1500 byte. Trong PPPoE, payload đó còn cần 6 byte header PPPoE và 2 byte PPP Protocol ID. Do đó, với đường Ethernet MTU 1500:
 
-## Tóm tắt
+```text
+1500 byte Ethernet payload - 6 byte PPPoE header - 2 byte PPP Protocol ID
+= 1492 byte tối đa cho PPP/IP packet
+```
 
-- Discovery tìm AC và cấp Session ID qua PADI → PADO → PADR → PADS.
-- Session mang PPP; LCP/authentication/IPCP/IPv6CP vẫn thực hiện như các bước PPP riêng.
-- Ethernet dùng EtherType `0x8863` cho discovery và `0x8864` cho session.
-- PADT hoặc link nền bị ngắt sẽ kết thúc phiên.
-- PADS thành công chưa đủ để kết luận IP, route, DNS hay MTU hoạt động.
+Vì vậy PPPoE thường thương lượng MRU/MTU tối đa 1492. Nếu một đầu nghĩ MTU là 1500 còn đoạn PPPoE chỉ hỗ trợ 1492, gói nhỏ vẫn có thể chạy trong khi gói lớn bị phân mảnh, bị loại hoặc làm lộ lỗi PMTUD. Kiểm tra ping nhỏ nhưng không kiểm tra packet lớn sẽ bỏ sót vấn đề này.
+
+RFC 4638 định nghĩa tag `PPP-Max-Payload` để hai đầu báo khả năng nhận payload lớn hơn 1492 trong discovery; chúng vẫn phải thương lượng MRU và toàn bộ Ethernet path phải chịu được frame lớn hơn. Đây là khả năng có điều kiện, không phải mặc định của mọi modem, switch, ISP hay tunnel. Nếu path không đồng nhất, 1492 vẫn là giới hạn an toàn theo PPPoE cơ bản.
+
+## Kết nối không có nghĩa là mã hóa
+
+PPPoE đóng gói PPP qua Ethernet; bản thân nó không mã hóa lưu lượng. Xác thực PPP có thể cho nhà cung cấp biết thuê bao nào đang mở phiên, nhưng không tự tạo tính bí mật cho các packet IP sau đó. Cần dựa vào bảo vệ ở tầng ứng dụng như TLS hoặc cơ chế bảo mật mạng thích hợp; không được suy từ “PPPoE login thành công” ra “đường truyền đã được mã hóa”.
 
 ## Tự kiểm tra
 
-**PADI có được gửi unicast tới AC đã biết không?** Thường không; client broadcast PADI để tìm offer.
+**Router gửi PADI nhưng không nhận PADO. Nên tìm lỗi ở PPP authentication hay discovery?** Discovery. Kiểm tra broadcast có qua bridge/VLAN không, service name có đúng không, và AC có trả lời trên segment đó không. Authentication chưa bắt đầu.
 
-**PADS nghĩa là IPCP đã cấp địa chỉ?** Không; PADS chỉ hoàn tất PPPoE discovery. PPP/LCP và NCP còn chạy sau đó.
+**Router nhận PADS và Session ID nhưng chưa có default route. PPPoE có bị lỗi không?** Discovery đã thành công, nhưng chưa đủ kết luận PPP/IP đã sẵn sàng. Kiểm tra LCP, authentication, IPCP/IPv6CP, rồi xem route được cài chưa.
 
-**PPPoE tự mã hóa payload?** Không. Nó là encapsulation để mang PPP qua Ethernet.
+**Đường PPPoE cơ bản mang Ethernet payload 1500 byte. IP MTU tối đa là bao nhiêu, và khi nào có thể cao hơn?** 1492 byte vì 6 byte PPPoE cộng 2 byte PPP Protocol ID. Cao hơn chỉ khi client, server và mọi đoạn Ethernet liên quan hỗ trợ thương lượng mở rộng như PPP-Max-Payload.
+
+## Nguồn chuẩn
+
+[RFC 2516: PPP over Ethernet](https://www.rfc-editor.org/rfc/rfc2516.html) mô tả discovery/session và giới hạn 1492; [RFC 4638: PPPoE MRU lớn hơn 1492](https://www.rfc-editor.org/rfc/rfc4638.html) mô tả khả năng mở rộng có điều kiện.
 
 ## Đọc tiếp
 
-Trong phiên PPP, [LCP, xác thực và NCP](/vi/notes/network/ppp-link-negotiation-and-encapsulation/) cấu hình link và IP.
+Trong session, [LCP, xác thực và NCP](/vi/notes/network/ppp-link-negotiation-and-encapsulation/) quyết định link PPP đã thương lượng được gì và IP được cấu hình ra sao.

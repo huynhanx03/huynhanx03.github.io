@@ -6,7 +6,7 @@ description: "Follow how the kernel switches the CPU between execution flows and
 sources:
   - title: "Intel: Hyper-Threading Technology Architecture and Microarchitecture"
     url: "https://www.intel.com/content/dam/www/public/us/en/documents/research/2002-vol06-iss-1-intel-technology-journal.pdf"
-updated: 2026-10-17
+updated: 2026-10-27
 translationKey: "operating-system/context-switch-and-process-state"
 ---
 
@@ -21,6 +21,10 @@ Architectural state can expand when an ISA adds registers, such as vector/SIMD r
 ## What is switched?
 
 At a valid switch point, the kernel saves the program counter, stack pointer, registers, and other required architectural state in the thread's structure. It then switches to the target thread's stack and state and resumes execution. Depending on the design, changing address spaces may change the page-table root and reduce some TLB/cache benefits; many architectures provide mechanisms to lower this cost.
+
+OSTEP's xv6 `proc` example keeps a `context` field for register state used to stop and resume execution, and a separate `tf` pointer to the trap frame for the current interrupt. The same structure tracks state, PID, parent, kernel stack, and open files. This is one design showing that saved CPU state is part of process metadata; it does not require every kernel to use two structures or these field names.
+
+The book's timer-interrupt trace has two distinct saves. When the interrupt arrives, the CPU enters the kernel and saves the user state needed to resume later, in this example on the running process's kernel stack. If the scheduler chooses another process, the `swtch` code also saves A's kernel register context in its process structure, loads B's kernel context, and switches kernel stacks. The later return-from-trap restores B's user state. Keeping these steps separate shows why entering the kernel on an interrupt is not itself a context switch; which parts are saved by hardware versus kernel code depends on the architecture.
 
 A timer interrupt can bring the CPU into the kernel so the scheduler can decide whether to continue or switch threads. Entering kernel mode but continuing the same thread is a system-call or interrupt entry, not necessarily a context switch. A context switch usually occurs when the kernel selects another thread.
 
@@ -49,3 +53,9 @@ Very short timing measurements are affected by timer resolution, timer-read cost
 ## Read next
 
 The scheduler chooses which runnable thread runs according to latency, fairness, and throughput goals.
+
+## Sources
+
+- *Operating Systems: Three Easy Pieces*, Chapter 4, “Data Structures” (chapter pp. 7–8; supplied PDF pp. 52–53), illustrates `context`, `tf`/trap frame, and other metadata in xv6's process structure.
+- *Operating Systems: Three Easy Pieces*, Chapter 6 §§6.3–6.4 (chapter pp. 8–11; supplied PDF pp. 76–79), distinguishes user state saved by the hardware trap from kernel context saved by switch code, and notes the synchronization problem created by nested traps/interrupts in the kernel.
+- *Operating Systems: Three Easy Pieces*, Chapter 26 introduction (supplied PDF pp. 284–285), contrasts thread-private state with a shared address space and a switch between threads in the same process.

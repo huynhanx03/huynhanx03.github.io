@@ -9,7 +9,7 @@ seriesOrder: 14
 tags: ["backtracking", "pruning", "n-queens", "invariant"]
 description: "Use N-queens to design search states, legality checks, and restoration after recursive choices."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 While placing queens, a new queen already shares a column with an earlier one. Completing the remaining rows cannot remove that conflict. Backtracking exploits such observations to search among partially constructed solutions.
@@ -63,6 +63,18 @@ Arrays and recursion depth both use O(n) space. Distinct columns bound prefixes 
 
 In subset-sum search with nonnegative numbers, a current sum above target can never fall by adding elements, so pruning is safe. With target five, current sum eight, and a remaining −3, the branch still contains a solution. The original cut depended on nonnegativity; retaining it after removing that assumption is incorrect.
 
+When a denomination may be reused, choose nondecreasing indices so each combination has one generation order. With distinct denominations `[2,3,5]` and target 5, recurse from the current index to allow reuse:
+
+| Chosen prefix | Sum | What happens |
+| --- | ---: | --- |
+| `[2]` | 2 | Try another 2 to reach 4; a third 2 reaches 6, so prune. |
+| `[2,3]` | 5 | Record the solution and backtrack. Do not extend it because every denomination is positive. |
+| `[2,5]` | 7 | Prune because the target is exceeded. |
+| `[3,3]`, `[3,5]` | 6, 8 | Prune both branches. |
+| `[5]` | 5 | Record the second solution. |
+
+The results are `[2,3]` and `[5]`; `[3,2]` is not generated separately because it is the same combination. Stopping at five and pruning above five both rely on positive denominations. If zero is allowed and solutions may include extra zeroes, reaching the target is not a reason to stop; if negatives are allowed, exceeding it is not enough to prune.
+
 For permutations with duplicates such as `[a,a,b]`, trying both copies of a at one level repeats the same value prefix. Sort and skip equal choices **at the current level**. Banning every further a throughout the tree is wrong: one solution can need both copies at different positions.
 
 Before recursion, identify sufficient state, conditions proving completion impossible, and every changed field requiring restoration. This also explains bugs appearing only after returning from the first branch.
@@ -76,3 +88,5 @@ Finding one solution can return bool and stop early. Specify whether early retur
 **Try it:** Why stop the branch (0,0),(1,2)? What must be copied when saving? Is sum eight always prunable for target five?
 
 **Explanation:** Every column in row two is attacked by an occupied column or diagonal. Copy placement values rather than merely another descriptor of shared slice storage. Eight is prunable only when every extension cannot decrease the sum; −3 disproves it with negative inputs.
+
+Further reading: [VNOI Wiki — Recursion and Backtracking](https://github.com/VNOI-Admin/vnoi_wiki/blob/master/algo/basic/backtracking.md) gives additional binary-sequence, combination, and denomination-sum examples; this note focuses on state validity, restoration, and safe pruning.

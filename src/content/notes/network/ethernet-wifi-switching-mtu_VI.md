@@ -3,7 +3,12 @@ title: "Ethernet, Wi-Fi, switching và MTU"
 category: "Network"
 tags: ["network", "ethernet", "wifi", "switch", "mtu"]
 description: "Hiểu frame trên LAN, học MAC learning của switch và liên hệ kích thước frame với MTU."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "Linux kernel: Diagnosing twisted-pair Ethernet links"
+    url: "https://docs.kernel.org/networking/diagnostic/twisted_pair_layer1_diagnostics.html"
+  - title: "ethtool(8)"
+    url: "https://man7.org/linux/man-pages/man8/ethtool.8.html"
 translationKey: "network/ethernet-wifi-switching-mtu"
 ---
 
@@ -20,6 +25,12 @@ Ethernet truyền trong LAN/VLAN; broadcast frame được phân phối trong br
 Switch quan sát source MAC trên mỗi cổng, ghi vào forwarding table. Khi biết destination MAC, nó gửi frame ra cổng tương ứng; nếu chưa biết, nó flood trong VLAN (trừ cổng vào) theo quy tắc switching. Entry hết hạn hoặc cập nhật khi host di chuyển.
 
 Switch không đơn giản “định tuyến theo MAC toàn Internet”. VLAN chia miền layer 2; giao tiếp giữa VLAN cần router hoặc switch layer 3.
+
+## Autonegotiation chọn link mode
+
+Hai PHY trao đổi các link mode mà chúng hỗ trợ và quảng bá, rồi chọn mode chung phù hợp. Với thiết bị Ethernet thông thường, để autonegotiation ở chế độ tự động trên cả hai đầu giúp chúng thống nhất tốc độ và duplex. Nếu buộc một đầu nhưng để đầu kia tự dò, link vẫn có thể báo lên trong khi hai bên không dùng cùng mode; vì vậy đèn link sáng chưa chứng minh cấu hình đã khớp.
+
+Khi chẩn đoán, so sánh trạng thái ở cả hai đầu: supported/advertised modes, link-partner modes, speed, duplex và autonegotiation. Trên Linux, `ethtool eth0` hiển thị các mục này nếu driver hỗ trợ; switch quản trị có lệnh tương ứng. Chỉ thay đổi cấu hình sau khi biết khả năng của cả hai PHY và hướng dẫn thiết bị.
 
 ## Wi-Fi là link có chia sẻ môi trường
 
@@ -57,6 +68,7 @@ Ethernet full-duplex có thể dùng **802.3x PAUSE frame** để yêu cầu pee
 
 - Ethernet/Wi-Fi vận chuyển frame trên link; IP định tuyến giữa mạng.
 - Switch học source MAC và forward theo destination trong VLAN.
+- Hai đầu Ethernet phải thống nhất link mode; link up chưa đủ để kết luận tốc độ/duplex đúng.
 - Wi-Fi dùng shared radio medium; link rate không bằng application throughput.
 - MTU giới hạn payload link; tunnel làm giảm kích thước hữu dụng.
 - Path MTU phụ thuộc toàn bộ đường đi và có thể khác giữa hai chiều.
@@ -73,6 +85,8 @@ Ethernet full-duplex có thể dùng **802.3x PAUSE frame** để yêu cầu pee
 **Promiscuous mode có cho thấy mọi unicast trong switch không?** Không. Switch phải mirror hoặc chuyển traffic đó tới cổng capture.
 
 **Switch thông thường thay IP route giữa các mạng?** Layer-2 switch chủ yếu forward frame trong VLAN; routing là chức năng layer 3.
+
+**Link Ethernet báo up nghĩa hai đầu chắc chắn đã chọn cùng tốc độ và duplex?** Không; hãy kiểm tra thông tin autonegotiation và link partner ở cả hai đầu.
 
 **MTU 1500 có nghĩa toàn Ethernet frame dài tối đa 1500 byte?** Thường IP MTU là payload IP; Ethernet header/trailer nằm ngoài con số đó.
 

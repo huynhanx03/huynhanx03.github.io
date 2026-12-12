@@ -9,7 +9,7 @@ seriesOrder: 12
 tags: ["counting-sort", "radix-sort", "bucket-sort", "key-range"]
 description: "Khi khóa thuộc miền hẹp hoặc có chữ số, có thể sắp xếp tuyến tính với chi phí bộ nhớ rõ ràng."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Nếu mỗi bản ghi có mã điểm từ 0 đến 100, ta có thể đếm 101 nhóm rồi xuất theo mã, thay vì hỏi từng cặp bản ghi ai đứng trước. Thông tin về miền khóa cho phép một thao tác khác mô hình chỉ so sánh. Đó là lý do counting, radix và bucket sort có thể tuyến tính **dưới những điều kiện cụ thể**.
@@ -67,3 +67,8 @@ Nếu dữ liệu phân bố độc lập gần đều và m tỷ lệ n, kích 
 **Giải thích:** Khởi tạo/quét hoặc giữ một tỷ ô áp đảo n=1000; sort so sánh O(n log n), hoặc radix với biểu diễn và b thích hợp, thường là ứng viên thực tế hơn. Không có bảo đảm một lượt sau sửa lại thứ tự chữ số thấp đã bị phá trong nhóm chữ số cao bằng nhau; invariant LSD đã mất. Counting cần giữ A trước C đồng thời bảo toàn payload; bảng tích lũy `[1,2,4]` và đi ngược đặt A,C vào index 2,3 chứng minh điều đó.
 
 Cận so sánh không bị vi phạm: các thuật toán ở bài khai thác index miền khóa, chữ số hoặc phân bố ngoài phép so sánh đôi. Khi báo “tuyến tính”, hãy ghi rõ tuyến tính theo n trong điều kiện k,d,b nào.
+
+## Nguồn đọc thêm
+
+- [MIT 6.006, Lecture 5: Linear Sorting](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/resources/mit6_006s20_lec5/): direct-access sort, counting sort ổn định, radix sort và điều kiện khóa để đạt thời gian tuyến tính.
+- [Cornell CS 2110, Sorting analysis](https://www.cs.cornell.edu/courses/cs2110/2019su/lectures/lec18-sorting.html): cận dưới của comparison sort và giả định phân bố đều trong bucket sort.

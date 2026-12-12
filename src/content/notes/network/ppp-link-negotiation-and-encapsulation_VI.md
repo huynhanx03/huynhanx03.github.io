@@ -3,11 +3,18 @@ title: "PPP: đóng gói và thiết lập liên kết point-to-point"
 category: "Network"
 tags: ["network", "ppp", "link-layer", "lcp", "ncp"]
 description: "Theo dõi cách PPP đóng khung dữ liệu, thương lượng liên kết bằng LCP, xác thực peer và bật giao thức mạng bằng NCP."
-updated: 2026-10-16
+updated: 2026-10-28
+sources:
+  - title: "PPP in HDLC-like Framing (RFC 1662)"
+    url: "https://www.rfc-editor.org/rfc/rfc1662.html"
+  - title: "PPP over Ethernet (PPPoE) (RFC 2516)"
+    url: "https://www.rfc-editor.org/rfc/rfc2516.html"
+  - title: "The PPP Multilink Protocol (RFC 1990)"
+    url: "https://www.rfc-editor.org/rfc/rfc1990.html"
 translationKey: "network/ppp-link-negotiation-and-encapsulation"
 ---
 
-**Point-to-Point Protocol (PPP)** mang dữ liệu tầng mạng qua một liên kết chỉ có hai đầu, chẳng hạn đường serial hoặc một số kiểu truy nhập WAN. Trên link PPP chuyên dụng, hai peer không phải tranh quyền truy cập như các station cùng kênh Wi-Fi hoặc Ethernet half-duplex lịch sử; Ethernet full-duplex hiện đại cũng không dùng cơ chế tranh chấp đó. PPP cũng không chỉ là một header: nó là một họ cơ chế phối hợp để thiết lập link, thương lượng tuỳ chọn, xác thực và cấu hình giao thức mạng.
+**Point-to-Point Protocol (PPP)** mang dữ liệu tầng mạng qua một liên kết giữa hai đầu, chẳng hạn đường serial, WAN access hoặc PPP over Ethernet (PPPoE). PPP không chỉ là header đóng gói; nó phối hợp việc thiết lập link, thương lượng tùy chọn, xác thực peer và cấu hình giao thức mạng. Với PPPoE, discovery tìm access concentrator trước khi LCP bắt đầu.
 
 Một cách nhớ thứ tự là: **link vật lý lên → LCP thương lượng link → xác thực nếu được yêu cầu → NCP cấu hình từng giao thức mạng → truyền dữ liệu → kết thúc link**. Hai đầu có thể thương lượng option riêng theo từng chiều; một đầu đề nghị option không có nghĩa đầu kia đã chấp nhận.
 
@@ -55,7 +62,7 @@ PPP có thể chạy không xác thực nếu policy cho phép, nhưng truy nh�
 - **CHAP** dùng challenge ngẫu nhiên và response tính từ challenge cùng bí mật chia sẻ, tránh gửi thẳng mật khẩu. Tuy nhiên, cơ chế này không giải quyết mọi kiểu tấn công, đặc biệt không nên suy ra rằng link đã có bảo mật đầu-cuối.
 - **EAP** là khung mang nhiều phương thức xác thực. Máy chủ truy nhập có thể chuyển quyết định tới hạ tầng xác thực trung tâm. Mức bảo vệ phụ thuộc phương thức EAP, cách xác minh chứng thư/định danh, cấu hình và thiết kế triển khai.
 
-Các tên thuật toán, phần mở rộng của vendor và lựa chọn mã hoá trong ví dụ sách thuộc hệ sinh thái lịch sử của truy nhập dial-up/Windows thời đó; không dùng ví dụ này làm cấu hình an toàn hiện nay.
+Xác thực PPP quyết định peer có được mở phiên hay không; nó không mã hóa payload. Với PPPoE, chọn phương thức mà nhà cung cấp access hỗ trợ và bảo vệ traffic ở lớp cần thiết: TLS bảo vệ phiên ứng dụng, còn VPN dùng giao thức có xác thực và mã hóa như IPsec hoặc WireGuard.
 
 ## NCP bật IPv4 hoặc IPv6
 
@@ -72,13 +79,17 @@ LCP thiết lập khả năng hoạt động chung ở tầng link; NCP cấu h�
 
 Chỉ luân phiên gửi nguyên packet qua từng đường có thể làm packet tới sai thứ tự nếu các đường có độ trễ khác nhau. MP sequence number cho phép sắp xếp lại fragment; đổi lại receiver cần buffer và có thể phải chờ fragment đến muộn. MRRU cho biết kích thước gói tái tạo mà bundle có thể nhận, còn endpoint discriminator giúp nhận diện các member thuộc cùng bundle. Các mở rộng điều phối có thể thêm/bớt link theo nhu cầu, nhưng đây là chi tiết phụ thuộc triển khai.
 
+Header của mỗi fragment có hai bit đánh dấu ranh giới. **B (Beginning)** bằng 1 ở fragment đầu của một packet gốc; **E (Ending)** bằng 1 ở fragment cuối. Ví dụ, nếu một packet thành ba phần, receiver thấy lần lượt `(B,E) = (1,0)`, `(0,0)`, `(0,1)`. Nếu packet đủ nhỏ để đi trong một fragment, cả hai bit cùng bằng 1. Sequence number tăng theo từng fragment trong bundle, giúp receiver sắp thứ tự và nhận ra khoảng bị thiếu; nó không tự gửi lại phần dữ liệu đã mất.
+
+Mặc định sequence number dài 24 bit, nên MP header dài 4 byte. Hai đầu có thể thương lượng header ngắn 2 byte với sequence number 12 bit qua LCP option type 18. Khi option đó không được thống nhất, vẫn dùng dạng 24 bit. Header ngắn giảm overhead nhưng có không gian số nhỏ hơn; receiver phải diễn giải sequence trong đúng bundle và đúng trạng thái thương lượng.
+
 Ghép link không đảm bảo throughput đúng bằng tổng tốc độ danh nghĩa: overhead, chênh lệch độ trễ, cách chia tải và điểm nghẽn ở đầu cuối đều ảnh hưởng kết quả.
 
 ## Compression và header compression
 
 PPP phân biệt **nén payload** với **nén header giao thức**. CCP (Compression Control Protocol) thương lượng thuật toán nén payload; nếu trạng thái giải nén bị lệch, cơ chế reset có thể giúp đồng bộ lại. Nén có thể giảm byte truyền nhưng tốn CPU, và dữ liệu vốn đã nén hoặc mã hoá thường khó nén thêm.
 
-Header compression khai thác việc nhiều gói liên tiếp trên cùng luồng TCP/IP lặp lại phần lớn trường header. Thay vì gửi lại mọi trường, hai đầu duy trì trạng thái và gửi định danh luồng cùng phần thay đổi. VJ compression là một ví dụ lịch sử cho TCP/IPv4; các cơ chế sau mở rộng sang nhiều giao thức và loại link hơn. Vì giải nén phụ thuộc trạng thái, lỗi truyền làm hỏng header nén có thể gây sai lệch; kiểm tra lỗi link và cách phục hồi đồng bộ rất quan trọng.
+Header compression khai thác việc các packet trong cùng luồng lặp lại phần lớn trường header. Hai đầu giữ một context cho luồng rồi gửi mã context cùng các trường thay đổi, nhờ đó giảm byte trên link chậm. Nếu packet mất hoặc context lệch, receiver có thể giải mã sai; cơ chế cần phát hiện lệch, refresh context hoặc gửi header đầy đủ. FCS phát hiện lỗi bit trên frame nhưng không tự đồng bộ lại context nén.
 
 ## Đọc một lần kết nối theo thứ tự
 

@@ -8,8 +8,11 @@ series: "Advanced DSA"
 seriesOrder: 26
 tags: ["dsu", "rollback", "offline-connectivity"]
 description: "Record merge history to explore offline connectivity-query branches."
+sources:
+  - title: "Variants of Segment Tree — Hong Kong Olympiad in Informatics Training 2025"
+    url: "https://assets.hkoi.org/training2025/segment-tree-variants.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 An ordinary DSU suits edge additions: an edge can merge two components. Deleting an edge may split a component, but DSU does not retain enough graph structure to determine the split. Rollback DSU solves a narrower problem: restore the exact state preceding a sequence of merges, undoing them in reverse order.
@@ -72,6 +75,21 @@ The invariant is that changes after a snapshot occupy the stack top, with later 
 There are `q` operation times. An edge added at `l` and removed at `r` lives on `[l,r)`. Build a tree partitioning the time axis, attaching the edge to disjoint node intervals that cover exactly its lifetime. An interval needs only `O(log q)` nodes, as in a segment-tree range decomposition.
 
 DFS this tree: take a snapshot, Union its attached edges, process children, then roll back. At leaf time `t`, edges along the root-to-leaf path are exactly those alive at `t`. An inactive edge has no covering interval on that path; an active edge has exactly one node from its disjoint cover there. DSU at the leaf therefore represents the correct connectivity.
+
+Define leaf `t` as the graph state after processing operation `t`. An edge added at `l` and removed at `r` therefore lives on `[l,r)`: it is present at leaf `l` and absent at leaf `r`. For the eight operations below, the query answers are `YES, YES, NO, YES`:
+
+| `t` | Operation | Edges alive after the operation |
+| ---: | --- | --- |
+| 0 | Add `(0,1)` | `(0,1)` |
+| 1 | Is `0` connected to `1`? → `YES` | `(0,1)` |
+| 2 | Add `(1,2)` | `(0,1)`, `(1,2)` |
+| 3 | Is `0` connected to `2`? → `YES` | `(0,1)`, `(1,2)` |
+| 4 | Remove `(0,1)` | `(1,2)` |
+| 5 | Is `0` connected to `2`? → `NO` | `(1,2)` |
+| 6 | Add `(0,2)` | `(1,2)`, `(0,2)` |
+| 7 | Is `0` connected to `2`? → `YES` | `(1,2)`, `(0,2)` |
+
+The three lifetimes are `(0,1):[0,4)`, `(1,2):[2,8)`, and `(0,2):[6,8)`. On the branch for `t=5`, DSU receives `(1,2)` but not `(0,1)`, so it cannot connect 0 to 2. When DFS enters a different branch, rollback removes exactly the edges from the branch it just left.
 
 ```note-visualization
 {"id":"offline-connectivity","preset":"normal"}

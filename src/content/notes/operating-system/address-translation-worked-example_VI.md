@@ -3,7 +3,7 @@ title: "Ví dụ dịch địa chỉ: page number, offset và TLB"
 category: "Operating System"
 tags: ["memory", "paging", "address translation", "tlb"]
 description: "Tính page/offset từ địa chỉ nhị phân và lần translation qua TLB cùng page table."
-updated: 2026-10-16
+updated: 2026-10-30
 translationKey: "operating-system/address-translation-worked-example"
 ---
 
@@ -36,7 +36,7 @@ PTE có thể cấm write/execute hoặc user access. Một translation tồn t�
 
 Giả sử virtual address rộng 32 bit, page size là 4 KiB và mỗi PTE chiếm 8 byte. Bỏ qua các vùng địa chỉ không hợp lệ, page table tuyến tính cần `2^(32−12) = 2^20` entry, tức `2^20 × 8 = 8 MiB`. Nếu page size tăng lên 16 KiB trong cùng address space, offset cần 14 bit và còn `2^18` page; bảng cần `2^18 × 8 = 2 MiB`.
 
-Đây là kích thước của bảng tuyến tính giả định có entry cho mọi virtual page. Bảng nhiều cấp có thể chỉ cấp các nhánh đang dùng nên thường tốn ít hơn với address space thưa. Tự thay đổi page size hoặc PTE size trong phép tính để thấy mỗi tham số tác động ra sao; nhớ tách kích thước virtual address space khỏi lượng RAM vật lý.
+Đây là kích thước của bảng tuyến tính giả định có entry cho mọi virtual page. Bảng nhiều cấp có thể chỉ cấp các nhánh đang dùng nên thường tốn ít hơn với address space thưa. Tự thay đổi page size hoặc PTE size trong phép tính để thấy mỗi tham số tác động ra sao; nhớ tách kích thước virtual address space khỏi lượng RAM vật lý. Bài [kích thước và cấu trúc page table](../page-table-size-and-multilevel/) giải thích sâu hơn cách bảng nhiều cấp giảm chi phí cho vùng địa chỉ thưa.
 
 ## Tóm tắt
 
@@ -58,3 +58,7 @@ Giả sử virtual address rộng 32 bit, page size là 4 KiB và mỗi PTE chi�
 ## Đọc tiếp
 
 Khi RAM cần frame, page replacement chọn nạn nhân theo policy.
+
+## Nguồn
+
+*Operating Systems: Three Easy Pieces*, Chương 18, §§18.1–18.2 và 18.4–18.6 (PDF trang 195–205), giải thích page, VPN/offset, page table và các bước kiểm tra quyền. Địa chỉ `0x1234` và phép ước lượng bảng 32-bit ở đây là ví dụ mới, dùng các giả định đã nêu rõ; chúng không phải ví dụ số của sách.

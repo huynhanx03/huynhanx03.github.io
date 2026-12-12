@@ -3,7 +3,16 @@ title: "Routing, next hop và default gateway"
 category: "Network"
 tags: ["network", "routing", "gateway", "linux"]
 description: "Đọc route table, longest-prefix match và lần theo một packet từ host qua các router."
-updated: 2026-10-16
+sources:
+  - title: "Requirements for Internet Hosts — Communication Layers (RFC 1122)"
+    url: "https://www.rfc-editor.org/rfc/rfc1122.html"
+  - title: "Requirements for IP Version 4 Routers (RFC 1812)"
+    url: "https://www.rfc-editor.org/rfc/rfc1812.html"
+  - title: "ip-route(8) — Linux manual page"
+    url: "https://man7.org/linux/man-pages/man8/ip-route.8.html"
+  - title: "ip-rule(8) — Linux manual page"
+    url: "https://man7.org/linux/man-pages/man8/ip-rule.8.html"
+updated: 2026-10-30
 translationKey: "network/routing-next-hop-and-gateway"
 ---
 
@@ -24,6 +33,20 @@ Route có thể chứa interface trực tiếp, gateway next hop, metric/priorit
 5. Kernel/driver phát frame; router tiếp tục tra route ở mỗi hop.
 
 Router giảm TTL IPv4 hoặc Hop Limit IPv6; khi hết, packet bị loại và ICMP có thể báo lỗi. TTL không phải tuổi tuyệt đối tính bằng giây; nó giới hạn số lần chuyển tiếp.
+
+## Tính một lần chọn route
+
+Giả sử host có địa chỉ 192.0.2.10/24 trên enp1s0 và bảng route có:
+
+| Destination | Next hop hoặc interface |
+| --- | --- |
+| 192.0.2.0/24 | enp1s0, trực tiếp |
+| 10.20.0.0/16 | gateway 192.0.2.1 |
+| 0.0.0.0/0 | gateway 192.0.2.254 |
+
+Với đích 10.20.4.7, cả /16 lẫn /0 đều khớp; /16 cụ thể hơn nên được chọn. Host tra MAC của next hop 192.0.2.1 trên link enp1s0 rồi gửi frame cho router, trong khi destination IP của packet vẫn là 10.20.4.7. Với đích 198.51.100.9 không có route cụ thể hơn, host dùng default gateway 192.0.2.254.
+
+Đây là cách đọc bảng minh họa. Bảng thực tế có thể có nhiều routing table và rule chọn table theo source address, firewall mark, interface hoặc namespace. Vì vậy, khi route tưởng như có sẵn nhưng packet đi sai, hãy hỏi kernel bằng ip route get với cùng source/interface/mark của luồng thật.
 
 ## Xem route trên Linux
 

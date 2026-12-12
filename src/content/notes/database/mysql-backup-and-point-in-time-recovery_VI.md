@@ -105,6 +105,8 @@ Retention phải thỏa đồng thời PITR window, lag tối đa của replica,
 
 Trong log có event/position, GTID, timestamp và row/statement representation tùy format. Timestamp giúp khoanh vùng; event position hoặc GTID boundaries thường hữu ích hơn khi cần dừng chính xác. Row-based event không luôn hiện thành SQL dễ đọc. Trước khi replay, hãy xác định timezone, transaction boundaries, database filters và có đủ quyền thực thi event.
 
+**Cách dùng thời gian và position:** trong MySQL 8.4, `--start-datetime` và `--stop-datetime` đọc theo timezone local của máy đang chạy `mysqlbinlog`. Dùng chúng để xem một khoảng ngắn và tìm event lỗi, không dùng làm biên replay cuối cùng: tài liệu MySQL cảnh báo cách này dễ bỏ sót event. Sau khi tìm được event và file/position, phát lại từ coordinate của backup bằng `--start-position` và dừng trước event xấu bằng `--stop-position`. Stop position là byte offset: event bắt đầu tại/sau đó bị loại, nhưng event bắt đầu trước và kết thúc ở/sau offset vẫn được xử lý. Muốn bỏ event lỗi, đặt offset tại đầu event đó; nếu có nhiều file, coordinate đích nằm trên file cuối trong chuỗi.
+
 ## Ví dụ PITR sau khi xóa nhầm một bảng
 
 Giả sử full backup tại 01:00 đã test, binlog đã archive liên tục tới 14:00, và lệnh xóa nhầm chạy lúc 13:42. Không restore đè ngay primary. Tạo instance cô lập cùng major version/config tương thích, restore bản 01:00, kiểm tra coordinate, replay binlog tới ngay trước transaction xóa, rồi dừng.

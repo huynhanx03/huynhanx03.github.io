@@ -67,7 +67,7 @@ Every key has overhead, expiry metadata, allocator fragmentation, and replicatio
 
 Commands that operate on keys are generally atomic individually; a client-side `GET` followed by `SET` is not atomic. Use `SET ... NX/EX`, `WATCH/MULTI/EXEC`, or a script when a check-and-update cannot be split. In Cluster, keys used by a transaction/script must share a hash slot; a hash tag such as `{user:42}` can group them but can create a hotspot if overused.
 
-*Redis in Action* chapters 1, 3, and 9 introduce data types and patterns; historical examples are adjusted using current docs: [data types](https://redis.io/docs/latest/develop/data-types/), [commands](https://redis.io/docs/latest/commands/), and [keyspace](https://redis.io/docs/latest/develop/use/keyspace/).
+*Redis in Action* chapters 1, 3, and 9 introduce data types and patterns. Check current behavior in the Redis documentation for [data types](https://redis.io/docs/latest/develop/data-types/), [commands](https://redis.io/docs/latest/commands/), and the [keyspace](https://redis.io/docs/latest/develop/use/keyspace/).
 
 ## Check your understanding
 

@@ -3,7 +3,7 @@ title: "Máy ảo và hypervisor: mô phỏng một máy hoàn chỉnh"
 category: "Operating System"
 tags: ["virtualization", "virtual machine", "hypervisor"]
 description: "Phân biệt VM với process/container, hiểu hypervisor và cách guest tin rằng nó sở hữu phần cứng riêng."
-updated: 2026-10-16
+updated: 2026-10-28
 translationKey: "operating-system/virtual-machines-and-hypervisors"
 ---
 
@@ -19,7 +19,7 @@ Hypervisor cần cô lập CPU state, bộ nhớ và thiết bị giữa guest. 
 
 Guest nghĩ nó có CPU logic và thực thi kernel của nó. Hypervisor phân phối CPU vật lý giữa vCPU. Khi guest thực hiện thao tác cần kiểm soát, CPU/hypervisor chuyển sang lớp quản lý. Nếu VM có nhiều vCPU nhưng host không có đủ CPU vật lý rảnh, guest task có thể chờ scheduler host.
 
-Trong mô hình software virtualization cổ điển, guest kernel chạy ở mức đặc quyền thấp hơn hypervisor. Guest vẫn cài trap handler của mình; hypervisor ghi nhận handler đó rồi chuyển trap phù hợp xuống guest. Khi guest cố chạy lệnh privileged như cập nhật TLB hoặc return-from-trap, quyền thấp khiến thao tác trap ngược lên hypervisor để kiểm tra/giả lập. Việc vòng qua thêm một lớp làm system call và TLB miss tốn hơn; VT-x/AMD-V cùng hardware assist hiện đại xử lý nhiều trường hợp khác đi, nên đây là mô hình giải thích lịch sử, không phải mô tả mọi máy hiện nay.
+Trên x86 hiện nay, hypervisor dùng hardware virtualization để chạy guest trong chế độ có kiểm soát: Intel VT-x chuyển giữa VMX root và non-root bằng VM entry/VM exit; cấu trúc VMCS lưu trạng thái guest/host cùng các điều kiện gây exit. Extended Page Tables (EPT) hỗ trợ dịch guest-physical sang host-physical mà không phải trap kernel ở mỗi lần truy cập bộ nhớ. AMD SVM dùng VMCB, `VMRUN`/`VMEXIT` và Nested Paging (NPT) cho bước dịch tương ứng. Một thao tác chỉ gây VM exit khi cấu hình kiểm soát yêu cầu; hypervisor xử lý nguyên nhân rồi tiếp tục guest. Xem [Intel SDM, Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html) và [AMD64 APM, Volume 2](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2).
 
 Thời gian CPU trong guest và host khác góc nhìn; oversubscription làm latency biến động. Việc pin vCPU có thể cải thiện locality nhưng giảm linh hoạt.
 
@@ -43,6 +43,8 @@ Guest process dùng virtual address → guest physical frame theo page table c�
 
 Hypervisor thường không biết guest OS đang rảnh hay đang zero page vì bảo mật; thiếu tín hiệu này tạo “information gap”, dẫn tới cấp phát CPU kém hiệu quả hoặc page bị zero hai lần. Implicit inference có thể đoán một số trạng thái mà không đổi interface; paravirtualization cho guest hợp tác rõ hơn, nhưng cần guest hỗ trợ và đổi tính trong suốt/khả năng tương thích.
 
+Đừng đồng nhất nested paging với nested virtualization. Nested paging nói về phép dịch guest virtual → guest physical → host physical. Với nested virtualization, L1 là hypervisor chạy trong VM do L0 quản lý, rồi L1 tạo VM cho guest L2. L0 phải mô phỏng hoặc chuyển tiếp một phần giao diện VT-x/AMD-V cho L1, đồng thời vẫn giữ quyền kiểm soát thật. Vì có thêm lớp điều phối state, exit, memory và I/O, L2 có thể tốn chi phí cao hơn; KVM chỉ bật đường này khi phần cứng và cấu hình hỗ trợ. Xem [KVM: chạy nested guest](https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html).
+
 ## Tóm tắt
 
 - VM có guest OS/kernel riêng; hypervisor chia sẻ phần cứng host.
@@ -64,3 +66,9 @@ Hypervisor thường không biết guest OS đang rảnh hay đang zero page vì
 ## Đọc tiếp
 
 Container chia sẻ kernel host; bài sau so sánh hai mức cách ly này.
+
+## Tài liệu tham khảo
+
+- [KVM: chạy nested guest](https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html)
+- [Intel SDM, Volume 3](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
+- [AMD64 APM, Volume 2](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)

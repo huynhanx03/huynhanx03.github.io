@@ -8,8 +8,13 @@ series: "Advanced DSA"
 seriesOrder: 9
 tags: ["segment-tree", "fenwick-tree", "range-query", "lazy-propagation"]
 description: "How two structures store interval sums, and how static queries, point updates, and lazy propagation differ."
+sources:
+  - title: "Competitive Programmer’s Handbook — range queries, §§9.1–9.3"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
+  - title: "Segment Tree — CP-Algorithms, range updates and lazy propagation"
+    url: "https://cp-algorithms.com/data_structures/segment_tree.html#range-updates-lazy-propagation"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Prefix sums answer a range sum with one subtraction. Changing a[2], however, may require updating every later prefix, costing O(n). When updates and queries interleave, we want intermediate sums arranged so one change affects few cells.

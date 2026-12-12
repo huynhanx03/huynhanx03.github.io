@@ -8,8 +8,15 @@ series: "DSA cơ bản"
 seriesOrder: 7
 tags: ["stack", "queue", "deque", "ring-buffer", "go"]
 description: "Hiểu LIFO, FIFO, deque và tự xây queue vòng không giữ mãi backing array."
+sources:
+  - title: "Data Structures — MIT 6.006, Spring 2020, Lecture 2"
+    url: "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/79a07dc1cb47d76dae2ffedc701e3d2b_MIT6_006S20_lec2.pdf"
+  - title: "Queues — OpenDSA CNUCPSC270, Spring 2025, §9.12"
+    url: "https://opendsa-server.cs.vt.edu/ODSA/Books/cnu/cpsc270/spring-2025/CNUCPSC270SP2025/html/Queue.html"
+  - title: "Sliding window minimum — Competitive Programmer’s Handbook, §8.3"
+    url: "https://classesarchive.usaco.guide/CPH.pdf"
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Khi duyệt các phòng theo từng lớp khoảng cách, ta cần lấy phòng được phát hiện sớm nhất. Khi quay lại một lựa chọn vừa thử, ta cần lấy trạng thái mới nhất. Queue và stack diễn đạt hai thứ tự đó; deque mở rộng để thao tác cả hai đầu.
@@ -22,8 +29,6 @@ Khai báo Go generic sau cần hỗ trợ generics (Go 1.18 trở lên). Zero va
 
 ```go
 type Stack[T any] []T
-
-
 
 func (s *Stack[T]) Push(x T) { *s = append(*s, x) }
 

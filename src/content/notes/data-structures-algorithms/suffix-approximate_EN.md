@@ -9,7 +9,7 @@ seriesOrder: 20
 tags: ["suffix-array", "lcp", "suffix-tree", "approximate-matching"]
 description: "Index every suffix for exact queries, then change the dynamic-programming boundary to permit edit errors."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 A fixed text receives thousands of search patterns. Running KMP over the entire text each time repeats much reading. Indexing every suffix changes the question to “which suffixes start with this pattern?” Allowing a typing error changes the problem again; an exact index does not automatically solve it.
@@ -61,7 +61,16 @@ At i,j, minimize three alternatives: delete p[i−1] with dp[i−1][j]+1; insert
 {"id":"approximate-matching","preset":"normal"}
 ```
 
-For cat in xcuty, the column after t has cost 1: choose cut and replace a with u. Leading x costs nothing because the zero first row permits starting after it. Using the full-string boundary dp[0][j]=j would charge for a text prefix that need not match.
+For pattern `cat` in text `xcuty`, the table shows the path to the result. Rows are pattern prefixes; columns are text prefixes:
+
+| Pattern / text prefix | ∅ | x | xc | xcu | xcut | xcuty |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ∅ | 0 | 0 | 0 | 0 | 0 | 0 |
+| c | 1 | 1 | 0 | 1 | 1 | 1 |
+| ca | 2 | 2 | 1 | 1 | 2 | 2 |
+| cat | 3 | 3 | 2 | 2 | 1 | 2 |
+
+The value `dp[3][4]=1` corresponds to substring `cut`. Trace predecessor cells diagonally from `(3,4)` through `(2,3)` and `(1,2)` to row 0 at column 1; the match therefore starts after `x`, at `t[1:4)`. The leading x costs nothing because the zero first row permits skipping any text prefix. Using `dp[0][j]=j` as in full-string distance would charge for a prefix that need not match.
 
 Values dp[m][j] give the best cost for endpoint j. Select columns at most k for qualifying endpoints. Start positions or edit paths need traceback or source information, not only a cost. Several optimal substrings may share an endpoint; the API must choose how to return them.
 
@@ -77,4 +86,4 @@ DP takes O(mn) time and O(mn) memory when retaining a traceback table. Two rows 
 
 ## Further reading
 
-[Kasai et al. — Linear-Time Longest-Common-Prefix Computation](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) covers LCP. [Ukkonen — On-line construction of suffix trees](https://www.cs.helsinki.fi/u/ukkonen/SuffixT1withFigs.pdf) presents online tree construction. [Suffix-array construction](/en/notes/data-structures-algorithms/suffix-array-construction/) develops the example into an index-building algorithm.
+[Sellers — *The Theory and Computation of Evolutionary Distances: Pattern Recognition*](https://www.cin.ufpe.br/~paguso/courses/if767/bib/Sellers_1980.pdf), §3, sets the first row to zero to find text substrings and traces their start positions. [Kasai et al. — Linear-Time Longest-Common-Prefix Computation](https://www.ime.usp.br/~cris/aulas/19_1_6957/KasaiLAAP2001-LCP.pdf) covers LCP. [Ukkonen — On-line construction of suffix trees](https://www.cs.helsinki.fi/u/ukkonen/SuffixT1withFigs.pdf) presents online tree construction. [Suffix-array construction](/en/notes/data-structures-algorithms/suffix-array-construction/) develops the example into an index-building algorithm.

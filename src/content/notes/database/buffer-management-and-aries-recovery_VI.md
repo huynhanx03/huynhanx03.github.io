@@ -2,7 +2,7 @@
 title: "Buffer pool, page replacement và ARIES recovery"
 category: "Database"
 description: "Từ page cache, eviction policy và WAL semantics đến ba pha analysis, redo và undo của ARIES."
-updated: 2026-10-18
+updated: 2026-10-27
 translationKey: "database/buffer-management-and-aries-recovery"
 ---
 
@@ -18,7 +18,7 @@ Database có thể dùng buffer pool riêng thay vì để kernel page cache qu�
 
 Hãy hình dung cùng một block dữ liệu có thể nằm trong buffer pool của database và kernel page cache. Hai bản cache có thể tránh được một số lần đọc vật lý, nhưng dùng RAM cho cùng dữ liệu và khiến engine khó dự đoán phần nào sẽ bị đẩy ra trước. `O_DIRECT` trên một số hệ điều hành giảm hoặc bỏ qua việc cache nội dung file ở kernel, giúp tránh double buffering; yêu cầu căn chỉnh địa chỉ/kích thước và hỗ trợ cụ thể phụ thuộc hệ điều hành, filesystem, thiết bị và engine.
 
-`O_DIRECT` không đồng nghĩa dữ liệu đã bền trên thiết bị. Durability vẫn cần đường flush phù hợp như `fsync`/`fdatasync`, và thiết bị phải báo đúng trạng thái ghi. Vì vậy, đừng chọn direct I/O chỉ để tăng hit ratio hay vì một benchmark tổng quát. Ví dụ, MySQL 8.4 mô tả `innodb_flush_method` theo nền tảng và khuyến nghị đo trên workload, phần cứng giống production; PostgreSQL lại dựa vào cả `shared_buffers` lẫn cache của hệ điều hành. Đây là quyết định theo engine và workload, không phải quy tắc chung.
+`O_DIRECT` không đồng nghĩa dữ liệu đã bền trên thiết bị. Durability vẫn cần đường flush phù hợp như `fsync`/`fdatasync`, và thiết bị phải báo đúng trạng thái ghi. Vì vậy, đừng chọn direct I/O chỉ để tăng hit ratio hay vì một benchmark tổng quát. MySQL 8.4 mô tả `innodb_flush_method` theo nền tảng và workload. Chẳng hạn, `O_DIRECT` vẫn dùng `fsync` cho data/log, còn `O_DIRECT_NO_FSYNC` bỏ `fsync` sau mỗi write; hai mode direct I/O này không có cùng hành vi durability. PostgreSQL lại dựa vào cả `shared_buffers` lẫn cache của hệ điều hành. Đây là quyết định theo engine và workload, không phải quy tắc chung.
 
 Kernel cũng có thể nhận gợi ý truy cập tuần tự/ngẫu nhiên qua `posix_fadvise`, nhưng gợi ý không buộc kernel phải giữ hay loại page nào. Memory mapping (`mmap`) cho phép chương trình truy cập file qua địa chỉ bộ nhớ, song page vẫn chịu sự quản lý của kernel page cache; ứng dụng database đổi bớt quyền tự quản lý cache/writeback lấy cách truy cập khác. Khi đọc tài liệu hoặc benchmark, hãy hỏi rõ đường I/O nào đang được dùng, cache nào được tính, và phép đo có lạnh/ấm cache hay không.
 
@@ -32,7 +32,9 @@ Chính sách thay page tác động đến số lần đọc đĩa, nhưng “th
 
 CLOCK-sweep đặt page cùng access bit trong vòng tròn. Kim đồng hồ bỏ qua page đang được tham chiếu; với page không được tham chiếu, bit 1 được hạ về 0 để cho page thêm một cơ hội, còn bit đã là 0 thì page có thể thành victim candidate. Cách quét này rẻ hơn exact LRU; circular buffer và compare-and-swap giúp cập nhật gọn, dù hành vi thực tế tùy biến thể. Chính sách hai hàng đợi như 2Q tách lần chạm đầu khỏi page đã được dùng lại; LRU-K dùng K lần tham chiếu gần nhất để ước lượng độ nóng.
 
-LFU nhìn tần suất thay vì độ mới. TinyLFU dùng histogram gọn để ước lượng tần suất mà không cần lưu toàn bộ lịch sử. Trong mô hình của sách, page mới vào admission queue, page chưa chứng minh được khả năng tái sử dụng nằm ở probation, và page được truy cập lại có thể lên protected. Khi muốn giữ page mới, hệ thống so tần suất của nó với victim; page chỉ được giữ nếu có tín hiệu tái sử dụng tốt hơn. Protected đầy thì một page có thể quay về probation. Cơ chế này giúp scan một lượt ít lấn át page nóng, nhưng histogram bị giới hạn và workload đổi vẫn có thể làm dự đoán sai.
+LFU chọn nạn nhân theo số lần được truy cập; khi workload đổi, item từng nóng có thể giữ lợi thế quá lâu. TinyLFU xử lý một phần vấn đề ở bước **admission**: một frequency sketch nhỏ có aging ước lượng số lần item được dùng gần đây. Khi item mới muốn đẩy victim ra, admission policy so hai ước lượng rồi quyết định có cho item mới vào cache không. Bộ đếm nhỏ tiết kiệm RAM nhưng có sai số và không giữ toàn bộ lịch sử.
+
+Admission, probation và protected là cách tổ chức cache có thể kết hợp với bộ ước lượng tần suất; chúng không phải ba hàng đợi bắt buộc trong định nghĩa TinyLFU. Chẳng hạn, W-TinyLFU kết hợp vùng LRU nhỏ cho item mới với main cache dùng Segmented LRU; TinyLFU quyết định ứng viên nào được nhận vào main cache. Cách kết hợp này cho item cơ hội khi vừa có một đợt truy cập dồn dập, đồng thời hạn chế scan một lượt đẩy hết working set ra ngoài. Xem [bài TinyLFU gốc](https://arxiv.org/abs/1512.00727) để phân biệt admission với chính sách thay page.
 
 Sequential scan lớn có thể đẩy working set ra khỏi cache (scan pollution). Buffer pool có thể dùng scan-resistant region, pinning hoặc cơ chế riêng theo engine; application cũng có thể chunk query/giới hạn scan. Cache policy phải cân bằng workload, không chỉ tối đa hit ratio tổng.
 
@@ -48,15 +50,38 @@ Ví dụ transaction ghi page A rồi page B, commit record chưa flush lúc cra
 
 ### Theo dấu `recLSN`, `pageLSN` và CLR
 
-Ba pha chỉ cho biết thứ tự lớn; để biết recovery quyết định trên từng record ra sao, hãy theo dõi một log nhỏ. Giả sử log có các record: LSN 10, T1 sửa page P từ 4 thành 5; LSN 20, T2 sửa page Q; LSN 30, T1 commit; LSN 40, T2 sửa P từ 5 thành 8; máy dừng trước khi T2 commit. Khi crash, P có thể đã nằm trên disk ở trạng thái LSN 10, còn Q có thể chưa được ghi.
+Giả sử disk ban đầu có P=4 và Q=6, cả hai có `pageLSN=0`. Ký hiệu `5@10` nghĩa là page chứa giá trị 5 với `pageLSN=10`. Ta cố ý cho P được flush rồi bẩn lần nữa để thấy DPT lấy từ checkpoint có thể giữ `recLSN` cũ.
 
-**Analysis** đọc từ checkpoint, dựng transaction table (T1 đã commit, T2 còn hoạt động) và dirty page table. Nếu lần đầu P bị sửa là LSN 10 thì `recLSN(P)=10`; nếu Q lần đầu bị sửa ở LSN 20 thì `recLSN(Q)=20`. Giá trị `recLSN` là điểm sớm nhất mà page có thể thiếu một cập nhật, không phải LSN mới nhất của page. Vì vậy redo bắt đầu từ `min(recLSN)=10`, thay vì đọc log cũ hơn mà không page nào cần.
+| Thời điểm | Log hoặc thao tác | P trong buffer → trên disk | Q trong buffer → trên disk |
+| --- | --- | --- | --- |
+| Ban đầu | — | chưa nạp → `4@0` | chưa nạp → `6@0` |
+| LSN 10 | T1 đổi P: 4→5 | `5@10`, dirty → `4@0` | — → `6@0` |
+| Checkpoint | Snapshot lưu DPT `{P:10}`; T1 còn chạy | `5@10`, dirty → `4@0` | — → `6@0` |
+| LSN 20 | T2 đổi Q: 6→7 | `5@10` → `4@0` | `7@20`, dirty → `6@0` |
+| LSN 30 | T1 commit; giả sử WAL bền tới 30 | `5@10` → `4@0` | `7@20` → `6@0` |
+| Flush P | WAL tới 10 bền trước data page | `5@10`, clean → `5@10` | `7@20` → `6@0` |
+| LSN 40 | T2 đổi P: 5→8; giả sử log bền tới 40 | `8@40`, dirty → `5@10` | `7@20`, dirty → `6@0` |
+| Crash | T2 chưa commit; các frame RAM mất | mất → `5@10` | mất → `6@0` |
 
-**Redo repeats history**, nên nó xét cả update của T2 dù T2 chưa commit. Với mỗi update hoặc CLR, trước hết record phải thuộc một page còn trong dirty page table và nằm ở/ sau `recLSN` của page. Sau đó recovery đọc page: nếu `pageLSN` trên page đã bằng hoặc lớn hơn LSN của record, thay đổi ấy đã có mặt và được bỏ qua; nếu nhỏ hơn, recovery áp dụng redo rồi đặt `pageLSN` bằng LSN vừa áp dụng. Trong ví dụ, P đang ở LSN 10 nên record 40 được phát lại thành giá trị 8. Đây không phải commit nhầm T2: mục tiêu redo là tái tạo đúng trạng thái ngay tại thời điểm crash trước khi loại bỏ transaction chưa hoàn tất.
+Khi P flush, buffer manager bỏ P khỏi DPT đang dùng. Lúc P bẩn lại ở LSN 40, `recLSN` **hiện tại** của P là 40. Nhưng checkpoint đã lưu `{P:10}` trước đó. Việc flush không nhất thiết tạo log record báo “P đã sạch”, nên Analysis dựng DPT từ checkpoint rồi thấy P đã có mục khi đọc LSN 40; nó giữ `recLSN=10`. Mốc cũ này an toàn nhưng bảo thủ: recovery có thể đọc dư log, không thể vì vậy mà bỏ sót thay đổi cần thiết.
 
-**Undo** chỉ xử lý loser như T2. Nó lần theo `prevLSN` của T2 theo thứ tự ngược, hoàn tác update P rồi update Q. Mỗi thao tác hoàn tác tạo một **compensation log record (CLR)** có thể redo nhưng không bị undo lần nữa; CLR lưu `undoNextLSN`, tức record trước đó mà lần undo tiếp theo cần xử lý. Nếu crash sau khi ghi CLR cho LSN 40 nhưng trước khi undo LSN 20, recovery redo CLR để giữ P ở giá trị 5, rồi khi undo tiếp tục từ `undoNextLSN=20`. Nhờ vậy lần recovery sau không hoàn tác P lần thứ hai.
+**Analysis** quét từ checkpoint hợp lệ. T1 bị xóa khỏi transaction table khi gặp commit LSN 30; T2 còn hoạt động vì chưa có commit/end. Q được thêm vào DPT với `recLSN=20`. Sau LSN 40, DPT là `P:10, Q:20` và redo bắt đầu từ `min(recLSN)=10`.
 
-`recLSN` thu hẹp vùng scan; `pageLSN` ngăn áp dụng cùng thay đổi hai lần lên một page; CLR ghi lại tiến độ undo. Ba mốc trả lời ba câu hỏi khác nhau, nên không thể thay một mốc bằng mốc kia. Đây là walk-through giải thích chi tiết ARIES từ mô hình chương 5; thuật toán đầy đủ còn quy định cấu trúc transaction table, dirty page table, log chain, fuzzy checkpoint, partial rollback và các quy tắc WAL. Xem [bài báo ARIES gốc](https://www.cs.cmu.edu/~15849g/readings/mohan92.pdf).
+**Redo** lặp history kể cả update của T2. Ở LSN 10, P trên disk đã có `pageLSN=10` nên bỏ qua; ARIES có thể nâng `DPT[P].recLSN` lên `pageLSN+1=11`. Ở LSN 20, Q có `pageLSN=0` nên được redo thành `Q=7@20`. LSN 30 là commit, không sửa page. Ở LSN 40, P còn `pageLSN=10` nên được redo thành `P=8@40`. Redo phục hồi trạng thái vật lý tại crash, không có nghĩa T2 đã commit; transaction table vẫn cho biết T2 là loser.
+
+**Undo** đi ngược chuỗi `prevLSN` của T2: 40 rồi 20. Mỗi lần hoàn tác tạo một CLR (*compensation log record*) ghi hành động bù và `undoNextLSN`. CLR được redo nếu cần nhưng bản thân không bị undo. Page nhận LSN của CLR; WAL bảo vệ CLR trước khi page có thể flush.
+
+| Log mới | Thao tác undo | Page sau thao tác | `undoNextLSN` |
+| --- | --- | --- | --- |
+| CLR LSN 50 | Gỡ LSN 40: P 8→5 | `P=5@50` | 20 |
+| CLR LSN 60 | Gỡ LSN 20: Q 7→6 | `Q=6@60` | 0 — không còn update để undo |
+| END LSN 70 | Kết thúc T2 | T1 giữ kết quả đã commit | — |
+
+Nếu crash sau khi CLR 50 đã bền nhưng trước khi undo LSN 20, recovery lần sau redo CLR 50 để P vẫn bằng 5 rồi tiếp tục từ `undoNextLSN=20`. Nó gỡ Q mà không gỡ P lần nữa. Kết quả cuối là P=5, Q=6: T1 đã commit, mọi thay đổi của T2 đã được loại bỏ.
+
+`recLSN` chọn vùng log có thể cần đọc; `pageLSN` cho biết page cụ thể đã nhận record chưa; `undoNextLSN` ghi tiến độ rollback. ARIES còn quy định transaction table, fuzzy checkpoint, partial rollback, WAL và log chain; xem [bài báo ARIES gốc](https://www.cs.cmu.edu/~15849g/readings/mohan92.pdf).
+
+Trong ví dụ, LSN 40 được giả định đã bền trước crash dù T2 chưa commit. Nếu record này chưa bền, recovery không thể phát lại nó; giả định đó làm rõ vì sao transaction chưa commit vẫn có thể để lại log record cần redo trước khi được undo.
 
 Trong pha Redo, mỗi log record được kiểm tra theo thứ tự; các điều kiện sau giúp tránh đọc hoặc áp dụng thừa:
 
@@ -71,13 +96,17 @@ Trong pha Redo, mỗi log record được kiểm tra theo thứ tự; các đi�
 
 Ba mốc thường bị nhầm: **log record đã được tạo**, **log đã được flush bền**, và **data page đã được flush**. WAL yêu cầu log liên quan phải bền trước khi page bẩn được ghi; commit policy quyết định lúc nào ACK được gửi. `pageLSN` cùng checksum giúp nhận biết replay/torn-page issues nhưng không bù cho storage giả vờ đã flush khi chưa bền.
 
-Checkpoint giảm phần log phải scan nhưng không phải snapshot toàn database hay ranh giới bỏ được WAL cũ ngay lập tức. Log truncation phụ thuộc checkpoint, backup/replication và consumer cần log.
+### Checkpoint, WAL và ranh giới phục hồi
 
-Trong fuzzy checkpoint kiểu ARIES, hệ thống ghi `begin_checkpoint`, tiếp tục cho transaction chạy, rồi ghi `end_checkpoint` có transaction table và dirty-page table. Log header chỉ trỏ tới checkpoint sau khi phần cần thiết đã được hoàn tất theo protocol. Vì page có thể được flush bất đồng bộ, recovery vẫn dùng `recLSN` của dirty page để biết redo phải bắt đầu từ đâu; checkpoint không khẳng định mọi page trước đó đã sạch. Fuzzy checkpoint giảm thời gian dừng ghi so với dừng hệ thống để flush toàn bộ, đổi lại recovery phải xử lý checkpoint table và phần log còn liên quan.
+Fuzzy checkpoint ghi `begin_checkpoint` rồi `end_checkpoint` chứa transaction table và dirty-page table (DPT), trong khi transaction và ghi page vẫn tiếp diễn. Recovery chỉ dùng checkpoint đã được công bố bền vững trong metadata điều khiển WAL; nếu checkpoint mới bị crash giữa chừng, nó quay về checkpoint hoàn chỉnh trước đó. Checkpoint thu hẹp log phải quét, không phải snapshot đầy đủ của database.
 
-## Thay đổi semantics log
+Có một khác biệt cần giữ rõ khi đọc sách. *Database Internals*, trang in 160, mô tả cách vận hành trong đó checkpoint chờ flush các page được liệt kê trước khi cập nhật `last_checkpoint`. Bài báo ARIES gốc nói thuật toán không yêu cầu flush dirty page như một phần của checkpoint; background writer có thể ghi chúng liên tục. Vì vậy “checkpoint phải flush hết DPT” là chính sách của một cách triển khai, không phải bất biến của ARIES. Dù checkpoint chủ động flush thêm page hay không, DPT và `recLSN` cho recovery một điểm redo an toàn.
 
-WAL là cấu trúc append-only; mỗi record nhận một **LSN** tăng đơn điệu. Record được gom trong log buffer rồi flush tuần tự. Transaction chỉ được xác nhận commit sau khi log đã bền tới commit LSN. Điều này khác với data page đã được ghi: transaction có thể commit trong khi page vẫn dirty trong cache. Checkpoint giúp thu hẹp log cần đọc khi khởi động, nhưng log chỉ được cắt bỏ khi mọi page cần thiết đã được đồng bộ và không còn backup, replica hay consumer nào cần đoạn log đó. Fuzzy checkpoint ghi điểm bắt đầu và kết thúc cùng transaction table và dirty-page table; transaction vẫn tiếp tục trong lúc checkpoint chạy.
+WAL segment cũng không thể được tái sử dụng chỉ vì đã có checkpoint. Hệ thống phải giữ log từ mốc sớm nhất còn cần cho dirty page hoặc undo của transaction đang chạy, cộng mọi log còn cần cho archive, backup hay replica. Quét ít log hơn giúp startup nhanh hơn; giữ log lâu hơn tốn disk hơn.
+
+## WAL, commit và durability
+
+WAL là cấu trúc append-only; mỗi record nhận một **LSN** tăng đơn điệu. Record được gom trong log buffer rồi ghi theo thứ tự. Trong mô hình commit bền của ARIES, transaction chỉ được ACK sau khi log bền tới commit LSN. Đây là lựa chọn durability của engine: `synchronous_commit=off` trong PostgreSQL có thể ACK trước local flush, còn MySQL 8.4 có các mức `innodb_flush_log_at_trx_commit` làm thay đổi lúc flush. Với cấu hình bất đồng bộ, một số transaction đã ACK có thể mất sau crash dù recovery vẫn giữ database nhất quán. Điều đó khác với **no-force**: no-force chỉ nói data page chưa cần flush khi commit, không có nghĩa WAL cũng được bỏ flush. Checkpoint giúp thu hẹp log cần đọc khi khởi động, nhưng log chỉ được cắt bỏ khi mọi page cần thiết đã được đồng bộ và không còn backup, replica hay consumer nào cần đoạn log đó. Fuzzy checkpoint ghi điểm bắt đầu và kết thúc cùng transaction table và dirty-page table; transaction vẫn tiếp tục trong lúc checkpoint chạy.
 
 **Physical log** lưu before/after image hoặc byte change của page; redo trực tiếp nhưng gắn với layout. **Logical log** lưu thao tác như “thêm record X cho key Y”; nó diễn tả undo ở mức thao tác nhưng phải định nghĩa trạng thái được phép áp dụng và bảo toàn thứ tự/idempotence. Engine có thể phối hợp logical undo với physical redo. Shadow paging là lựa chọn khác: ghi page mới theo copy-on-write rồi công bố bằng cách chuyển con trỏ từ bản cũ sang bản mới.
 
@@ -93,7 +122,7 @@ Với buffered I/O, một lệnh `write` có thể chỉ đưa dữ liệu vào 
 
 Recovery phải xử lý torn page, checksum, partial write, doublewrite/copy-on-write và disk flush semantics theo engine. Vì vậy WAL, checkpoint và buffer eviction là một protocol chung: page dirty không thể bị quên trước khi log còn khả năng tái tạo hoặc hoàn tác thay đổi.
 
-*Database Internals*, ch. 5, dùng ARIES làm khung recovery và phân tích cache replacement. Đối chiếu engine-specific semantics trong [InnoDB redo log](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html), [`innodb_flush_method` của MySQL 8.4](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_method), [PostgreSQL 14 resource consumption](https://www.postgresql.org/docs/14/runtime-config-resource.html), [Linux page cache](https://docs.kernel.org/6.10/mm/page_cache.html), [PostgreSQL WAL](https://www.postgresql.org/docs/current/wal-intro.html) và [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html).
+*Database Internals*, ch. 5, dùng ARIES làm khung recovery và phân tích cache replacement. Đối chiếu I/O và buffer của engine trong [InnoDB redo log](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html), [`innodb_flush_method` của MySQL 8.4](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_method), [PostgreSQL 14 resource consumption](https://www.postgresql.org/docs/14/runtime-config-resource.html) và [Linux page cache](https://docs.kernel.org/6.10/mm/page_cache.html). Đối chiếu commit và atomicity với [PostgreSQL 18 WAL introduction](https://www.postgresql.org/docs/18/wal-intro.html), [PostgreSQL 18 WAL settings](https://www.postgresql.org/docs/18/runtime-config-wal.html), [MySQL 8.4 flush at commit](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html#sysvar_innodb_flush_log_at_trx_commit) và [SQLite atomic commit](https://www.sqlite.org/atomiccommit.html).
 
 ## Tự kiểm tra
 
@@ -102,3 +131,7 @@ Recovery phải xử lý torn page, checksum, partial write, doublewrite/copy-on
 **Vì sao steal cần undo?** Page có thể chứa thay đổi chưa commit đã được ghi xuống disk.
 
 **CLOCK là LRU chính xác?** Không; đó là xấp xỉ ít overhead hơn.
+
+**Checkpoint lưu `recLSN(P)=10`, nhưng P đã flush rồi lại dirty ở LSN 40. Vì sao redo không bỏ sót update 40?** DPT checkpoint giữ mốc cũ theo hướng bảo thủ; `pageLSN` của P trên disk là 10 nên redo bỏ LSN 10, rồi vẫn phát lại LSN 40.
+
+**Nếu máy crash sau CLR LSN 50 mà trước khi undo Q thì làm sao biết phải tiếp tục ở đâu?** Recovery redo CLR 50, đọc `undoNextLSN=20` và tiếp tục undo từ LSN 20; nó không undo P lần thứ hai.

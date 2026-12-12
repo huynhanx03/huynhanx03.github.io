@@ -3,7 +3,7 @@ title: "Stack và heap: vòng đời dữ liệu trước vị trí bộ nhớ"
 category: "Operating System"
 tags: ["memory", "stack", "heap", "gc", "fundamentals"]
 description: "Hiểu frame, allocation, escape analysis và phân mảnh mà không suy hiệu năng hoặc vị trí từ cú pháp."
-updated: 2026-10-15
+updated: 2026-10-30
 translationKey: "operating-system/stack_vs_heap"
 ---
 
@@ -87,4 +87,6 @@ LIFO tránh kiểu lỗ trống do giải phóng frame giữa các frame còn ho
 
 **Muốn chia sẻ pointer giữa goroutine cần biết nó nằm ở đâu là đủ chưa?** Chưa. Cần biết ai đọc/ghi và quan hệ đồng bộ. Xem [data race](/vi/notes/fundamentals/concurrency_race/).
 
-Nguồn đối chiếu: [Go FAQ về stack/heap](https://go.dev/doc/faq#stack_or_heap), [Go GC guide](https://go.dev/doc/gc-guide).
+## Nguồn đối chiếu
+
+OSTEP, Chương 14 §§14.1–14.3 (PDF trang 141–144), giới thiệu stack tự động và heap cấp phát tường minh trong C cùng ranh giới giữa pointer trên stack và vùng dữ liệu heap. Đây là mô hình nền, không phải quy tắc vị trí bộ nhớ cho mọi ngôn ngữ. Phần Go được kiểm tra với [Go FAQ về stack/heap](https://go.dev/doc/faq#stack_or_heap) và [Go GC guide](https://go.dev/doc/gc-guide); quyết định escape phụ thuộc compiler và ngữ cảnh.

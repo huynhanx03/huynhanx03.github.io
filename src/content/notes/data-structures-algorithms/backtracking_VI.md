@@ -9,7 +9,7 @@ seriesOrder: 14
 tags: ["backtracking", "pruning", "n-queens", "invariant"]
 description: "Thiết kế cây trạng thái, điều kiện hợp lệ và thao tác hoàn tác qua bài toán N quân hậu."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 Giả sử đang đặt hậu trên bàn cờ. Sau vài hàng, một quân mới đã cùng cột với quân cũ. Không cần đặt hết các hàng mới biết cách chọn đó thất bại: mọi cách hoàn thiện đều còn cặp hậu tấn công nhau. Quay lui tận dụng nhận xét này để tìm kiếm trên các nghiệm đang xây dở.
@@ -63,6 +63,18 @@ Ba mảng dùng `O(n)` bộ nhớ, độ sâu đệ quy cũng `O(n)`. Vì không
 
 Trong bài tổng mục tiêu với các số không âm, nếu tổng hiện tại lớn hơn mục tiêu thì thêm phần tử không thể làm tổng giảm. Ta có thể bỏ nhánh. Nhưng với mục tiêu 5, tiền tố đang có tổng 8 và còn số `-3`, nhánh đó vẫn tạo nghiệm. Điều kiện cắt cũ đã dựa vào tính không âm; bỏ giả định mà giữ code sẽ sai.
 
+Khi được dùng một mệnh giá nhiều lần, hãy chọn các chỉ số không giảm để mỗi tổ hợp chỉ có một thứ tự sinh. Với mệnh giá phân biệt `[2,3,5]` và mục tiêu 5, gọi lại từ chỉ số hiện tại cho phép dùng cùng mệnh giá lần nữa:
+
+| Tiền tố đã chọn | Tổng | Việc xảy ra |
+| --- | ---: | --- |
+| `[2]` | 2 | Thử thêm 2 được 4; thử thêm 2 lần nữa thành 6 nên bỏ nhánh. |
+| `[2,3]` | 5 | Ghi nhận nghiệm rồi quay lui. Không sinh thêm phía sau vì mệnh giá đều dương. |
+| `[2,5]` | 7 | Bỏ nhánh vì đã vượt mục tiêu. |
+| `[3,3]`, `[3,5]` | 6, 8 | Bỏ cả hai nhánh. |
+| `[5]` | 5 | Ghi nhận nghiệm thứ hai. |
+
+Kết quả là `[2,3]` và `[5]`; `[3,2]` không sinh riêng vì cùng tổ hợp với `[2,3]`. Điều kiện dừng tại tổng 5 và cắt khi vượt 5 đều cần mệnh giá dương. Nếu có số 0 mà muốn liệt kê cả cách thêm số 0 vào nghiệm, không được dừng ngay khi vừa đạt mục tiêu; nếu có số âm, tổng vượt mục tiêu cũng chưa đủ để cắt.
+
 Khi sinh hoán vị từ giá trị trùng, chẳng hạn `[a,a,b]`, việc thử cả hai bản sao `a` ở cùng một mức tạo cùng kiểu tiền tố. Sắp đầu vào và bỏ lựa chọn giá trị trùng **ở mức hiện tại** giúp tránh lặp. Không được cấm mọi lần dùng `a` trên toàn cây: một nghiệm vẫn có thể cần cả hai bản sao tại hai vị trí khác nhau.
 
 Trước khi viết hàm đệ quy, hãy xác định dữ liệu nào đủ để quyết định bước tiếp, điều kiện nào chứng minh không thể hoàn thiện và mọi dữ liệu đã thay đổi cần được phục hồi. Những câu hỏi này cũng giúp phát hiện lỗi khi code chạy đúng ở nhánh đầu nhưng sai sau khi quay về.
@@ -76,3 +88,5 @@ Muốn một nghiệm, có thể trả `bool` và dừng khi tìm thấy. Cần 
 **Tự thử:** vì sao nhánh `(0,0),(1,2)` không cần đi tiếp? Khi lưu nghiệm, phải copy những gì? Tổng 8 vượt mục tiêu 5 có luôn được cắt không?
 
 **Giải thích:** mọi cột ở hàng 2 đều đã bị cột hoặc chéo tấn công, nên không có lựa chọn kế tiếp. Cần copy các giá trị vị trí của nghiệm, không chỉ thêm một bản sao descriptor của slice dùng chung. Tổng 8 chỉ cắt được nếu mọi phần bổ sung không làm tổng giảm; số `-3` là phản ví dụ khi cho số âm.
+
+*Đọc thêm: [VNOI Wiki — Đệ quy và Thuật toán quay lui](https://github.com/VNOI-Admin/vnoi_wiki/blob/master/algo/basic/backtracking.md) có thêm ví dụ sinh dãy, tổ hợp và tổng mệnh giá; bài này tập trung vào tính hợp lệ của trạng thái, hoàn tác và điều kiện cắt.*

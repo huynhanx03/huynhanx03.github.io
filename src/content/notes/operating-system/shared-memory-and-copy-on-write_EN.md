@@ -3,7 +3,7 @@ title: "Memory protection and sharing: page permissions, mmap, and copy-on-write
 category: "Operating System"
 tags: ["memory", "protection", "mmap", "copy-on-write"]
 description: "Learn read/write/execute permissions, file mappings, and how processes can share pages safely."
-updated: 2026-10-16
+updated: 2026-10-29
 translationKey: "operating-system/shared-memory-and-copy-on-write"
 ---
 
@@ -27,6 +27,8 @@ After `fork`, the parent and child may initially map the same physical pages as 
 
 This avoids copying every page as soon as a process is created. If a child quickly calls `exec`, many old pages may never need to be copied. The cost is proportional to the pages actually written; a workload that writes across a large region still pays the copying cost.
 
+Read-only code pages from a shared library can also be mapped by multiple processes to the same frame. If a mapping uses private copy-on-write semantics and one process writes to a writable part, only that process gets a private page. This differs from a shared writable mapping, where changes may be visible through other processes' mappings according to system rules.
+
 ## Shared memory does not mean safe data
 
 Two processes mapping the same region can read and write quickly without sending every byte through a socket. But if they update the same structure concurrently, they still need an interprocess synchronization protocol, atomic operations, or suitable locks. Mapping alone creates no ordering, atomicity, or business-level consistency.
@@ -38,6 +40,7 @@ The lifecycle of shared objects, access permissions, structure size, and handlin
 - Page permissions restrict how user code reads, writes, or executes memory.
 - File mapping accesses file contents through virtual addresses and loads pages on demand.
 - Copy-on-write delays copying until the first write.
+- Multiple processes can read one library code page; private COW separates it only when a process writes.
 - Shared memory does not provide synchronization or business guarantees by itself.
 - A write to a mapping does not prove that data is durable on the device.
 
@@ -47,8 +50,14 @@ The lifecycle of shared objects, access permissions, structure size, and handlin
 
 **Does copy-on-write make `fork` free?** No. It delays some costs; page tables, process management, and later writes still have costs.
 
+**Do two processes reading the same library code page need two physical copies?** Not necessarily. They can map the same read-only page; if private COW permits a write, that write creates a private copy for the writer.
+
 **Do two processes mapping the same region avoid needing locks?** No, not when accesses conflict; they still need synchronization.
 
 ## Read next
 
 The [process and system-call](/en/notes/operating-system/process-model/) topics connect memory mechanisms to process lifecycle.
+
+## Sources checked
+
+OSTEP, “The VAX/VMS Virtual Memory System,” §23.5, PDF page 274, uses shared-library pages and `fork`/`exec` to illustrate COW. This explanation does not treat one loader's mapping choices as a requirement for every operating system.

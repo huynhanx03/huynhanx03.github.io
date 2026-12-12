@@ -9,7 +9,7 @@ seriesOrder: 1
 tags: ["divide-and-conquer", "merge-sort", "recurrence", "master-theorem", "go"]
 description: "Use merge sort to understand recursion trees, the Master theorem, and when splitting does not reduce cost."
 draft: false
-updated: 2026-10-15
+updated: 2026-10-28
 ---
 
 An unsorted sequence may be difficult to handle directly, but two sorted sequences can be merged by comparing their remaining first elements. Merge sort exploits this: divide the sequence, sort each half, then solve the simpler combination problem.
@@ -87,11 +87,11 @@ Counting calls without merging undercounts time. Charging n at every node as if 
 
 The buffer uses `Θ(n)`. Calls execute sequentially, so the stack holds one `Θ(log n)`-deep path rather than the entire call tree; total auxiliary memory is `Θ(n)`. Reallocating buffers in many calls can increase total allocations and GC pressure even when a particular arrangement retains the same asymptotic time or peak memory. Reusing one makes the intent clear and avoids unnecessary allocation.
 
-General comparison sorting has worst-case lower bound `Ω(n log n)`, attained asymptotically by merge sort. Counting/radix sorting can be faster in n by exploiting key domains/digits; they change the operation model and assumptions rather than contradict that comparison bound.
+With `n` distinct keys and comparisons as the only operation, sorting has `n!` possible output orders. A binary decision tree needs at least `n!` leaves, so its worst-case height is at least `log₂(n!)=Ω(n log n)`. Merge sort attains `Θ(n log n)`, optimal in the comparison model. Counting/radix sort can be faster in `n` by exploiting key domains or digits; they change the operation model and assumptions rather than contradict this bound.
 
 ## Use a recursion tree before a theorem
 
-In `T(n)=aT(n/b)+f(n)`, a roughly equal subproblems have fixed b>1 and nonrecursive work f(n). Set `p=log_b a`; `n^p` reflects leaf growth. Basic Master theorem cases compare f(n) with this threshold:
+In `T(n)=aT(n/b)+f(n)`, there are `a≥1` subproblems of size `n/b` (or sizes differing by rounding), with fixed `b>1`; nonnegative `f(n)` is the nonrecursive work. Set `p=log_b a`; `n^p` reflects leaf growth. Basic Master theorem cases compare `f(n)` with this threshold:
 
 | Suitable relationship | Dominant work | Common result |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ The last case requires a condition such as `a f(n/b)≤c f(n)` for c<1 and suffi
 
 ## Subproblems can have different relationships
 
-Binary search continues into only one half and is often called decrease and conquer. Quicksort handles both pivot sides, but balance depends on partitioning; a first-element pivot on increasing input can repeatedly leave size n-1 and take `Θ(n²)`. Random pivots provide an expected guarantee, not balance at every partition.
+Binary search continues into only one half and is often called decrease and conquer. Quicksort handles both pivot sides, but balance depends on partitioning; a first-element pivot on increasing distinct keys can repeatedly leave one side empty and take `Θ(n²)`. A random pivot gives expected `Θ(n log n)` time on fixed input, but does not remove the `Θ(n²)` worst case or balance every individual partition.
 
 DP caches overlapping states. Merge-sort halves do not overlap, so memoization is unnecessary to avoid re-sorting the same half. Backtracking explores choices while undoing shared state between branches. Technique names should follow analysis of these relationships rather than replace it.
 
@@ -116,3 +116,5 @@ Before a new split, ask whether subproblems have the same form, shrink enough, r
 **1.** What changes if merging uses `<` instead of `<=`? **2.** What is the order of `3T(n/2)+Θ(n)`? **3.** Why is increasing input difficult for first-pivot quicksort?
 
 **Explanations:** With equal heads, `<` chooses right first and can reverse equal-key records across halves, losing stability. In the recurrence, level j contributes proportionally to `n(3/2)^j`; near-leaf levels dominate, yielding `Θ(n^(log₂3))`. The pivot is always minimum, leaving empty and n-1 sides; partition work n+(n-1)+... is quadratic. State duplicate-key handling explicitly when considering repeated values.
+
+*Further reading: [MIT 6.006 Recitation 3](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/1869dbf640ded6b31f1bd369d2001ef5_MIT6_006S20_r03.pdf) covers merge sort, its correctness, recurrence, and Master theorem conditions; [MIT 6.006 Lecture 5](https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/78a3c3444de1ff837f81e52991c24a86_MIT6_006S20_lec5.pdf) derives the comparison-sorting lower bound with a decision tree; [MIT 6.042J, §21.4.4](https://ocw.mit.edu/courses/6-042j-mathematics-for-computer-science-spring-2015/mit6_042js15_textbook.pdf) states the Master theorem and its regularity condition for the final case; [MIT 6.046J Lecture 6](https://ocw.mit.edu/courses/6-046j-design-and-analysis-of-algorithms-spring-2015/cb55cb123a557eed0738a1187a452c24_MIT6_046JS15_lec06.pdf) analyzes first-pivot quicksort's worst case and randomized quicksort's expectation.

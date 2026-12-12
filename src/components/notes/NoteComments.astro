@@ -32,7 +32,7 @@ const description = locale === 'vi'
 
 <script>
   const container = document.querySelector<HTMLElement>('.giscus');
-  if (container) {
+  if (container && document.documentElement.dataset.noteComments !== 'hidden') {
     const script = document.createElement('script');
     script.src = 'https://giscus.app/client.js';
     script.async = true;
